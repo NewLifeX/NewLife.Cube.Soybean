@@ -1,0 +1,28 @@
+# .NET build outputs
+[Bb]in/
+[Oo]bj/
+/Bin/
+/Bin3/
+/out/
+/Debug/
+/Release/
+*.user
+*.suo
+.vs/
+
+# Front-end dependencies and build output
+node_modules/
+**/node_modules/
+web/dist/
+NewLife.Cube.Soybean/wwwroot/
+*.tsbuildinfo
+**/auto-imports.d.ts
+**/components.d.ts
+
+# Local development switch
+local.props
+
+# Session and temporary files
+.tmp/
+*.log
+pnpm-debug.log*

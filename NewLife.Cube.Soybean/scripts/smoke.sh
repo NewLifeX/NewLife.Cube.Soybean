@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # NewLife.Cube.Soybean smoke test.
 # Usage: bash smoke.sh [baseUrl] [user] [password]
-# Default: http://localhost:6090 admin Admin@123
+# Default: http://localhost:7116 admin Admin@123
 set -u
 
-BASE="${1:-http://localhost:6090}"
+BASE="${1:-http://localhost:7116}"
 USER_NAME="${2:-admin}"
 PASSWORD="${3:-Admin@123}"
 COOKIE="$(mktemp)"
