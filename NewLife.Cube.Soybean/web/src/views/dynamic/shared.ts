@@ -1,7 +1,7 @@
 import dayjs from 'dayjs';
-import type { DataField } from '@newlifex/api-core';
-import type { FieldMapping } from '@newlifex/field-mapping';
-import { resolveUrl, toCamelCase } from '@newlifex/page-utils';
+import type { DataField } from '@newlifex/cube';
+import type { FieldMapping } from '@newlifex/cube';
+import { resolveUrl, toCamelCase } from '@newlifex/cube';
 
 /** 行数据取值：元数据为 PascalCase，后端 JSON 为 camelCase，双向兼容 */
 export function getRowValue(row: Record<string, unknown>, name: string) {

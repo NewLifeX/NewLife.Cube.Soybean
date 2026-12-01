@@ -1,8 +1,8 @@
 /**
- * 数据库管理页数据结构与归一化
+ * 数据库管理页数据结构与归一化。
  *
- * 后端 `DbController` 返回 `ApiResponse` 包裹的数组（数据库列表 / 表结构 / 实体结构 / 模型差异），
- * 这里统一解包并兜底成稳定形状，页面只负责渲染。
+ * 上游 `@newlifex/cube` 尚未导出数据库管理页辅助，先在本仓库保留；
+ * 上游提供后可删除本文件并改回共享包。
  */
 
 /** 数据库条目 */
@@ -84,11 +84,7 @@ const num = (v: unknown) => {
 };
 const bool = (v: unknown) => v === true || v === 'true' || v === 1;
 
-/**
- * 归一化数据库列表
- * @param payload 接口返回值
- * @returns 数据库条目集合
- */
+/** 归一化数据库列表 */
 export function normalizeDbList(payload: unknown): DbItemView[] {
   return toArray(payload).map((e) => ({
     name: str(e.name),
@@ -102,11 +98,7 @@ export function normalizeDbList(payload: unknown): DbItemView[] {
   }));
 }
 
-/**
- * 归一化表/实体结构列表
- * @param payload 接口返回值
- * @returns 结构列表
- */
+/** 归一化表/实体结构列表 */
 export function normalizeSchemaList(payload: unknown): DbSchemaTableView[] {
   return toArray(payload).map((e) => {
     const columns = Array.isArray(e.columns) ? (e.columns as Record<string, unknown>[]) : [];
@@ -133,11 +125,7 @@ export function normalizeSchemaList(payload: unknown): DbSchemaTableView[] {
   });
 }
 
-/**
- * 归一化模型差异列表
- * @param payload 接口返回值
- * @returns 差异列表
- */
+/** 归一化模型差异列表 */
 export function normalizeDiffList(payload: unknown): DbDiffView[] {
   return toArray(payload).map((e) => ({
     name: str(e.name),
@@ -149,11 +137,7 @@ export function normalizeDiffList(payload: unknown): DbDiffView[] {
   }));
 }
 
-/**
- * 列键标识：自增 > 主键 > 唯一索引，与 MVC 表结构页的 AI/PK/UQ 口径一致
- * @param col 列结构
- * @returns `AI` / `PK` / `UQ` / 空串
- */
+/** 列键标识：自增 > 主键 > 唯一索引 */
 export function columnFlag(col: Pick<DbColumnView, 'identity' | 'primaryKey' | 'unique'>): string {
   if (col.identity) return 'AI';
   if (col.primaryKey) return 'PK';
@@ -161,11 +145,7 @@ export function columnFlag(col: Pick<DbColumnView, 'identity' | 'primaryKey' | '
   return '';
 }
 
-/**
- * 精度展示：仅有精度或小数位时输出 `(precision, scale)`
- * @param col 列结构
- * @returns 文本或空串
- */
+/** 精度展示：仅有精度或小数位时输出 `(precision, scale)` */
 export function precisionText(col: Pick<DbColumnView, 'precision' | 'scale'>): string {
   return col.precision > 0 || col.scale > 0 ? `(${col.precision}, ${col.scale})` : '';
 }

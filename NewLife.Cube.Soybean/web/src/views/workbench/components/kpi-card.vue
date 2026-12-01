@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
-import type { WorkbenchKpiView } from '@newlifex/page-logic';
-import { isExternalLink } from '@newlifex/page-logic';
+import type { WorkbenchKpiView } from '@newlifex/cube';
+import { isExternalLink } from '@newlifex/cube';
 
 defineOptions({ name: 'KpiCard' });
 

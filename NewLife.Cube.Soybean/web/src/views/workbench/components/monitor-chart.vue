@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import type { MonitorPoint } from '@newlifex/page-logic';
+import type { MonitorPoint } from '@newlifex/cube';
 import {
   MONITOR_POLL_INTERVAL,
   appendMonitorPoint,
-  buildMonitorAxis,
   buildMonitorChart,
   createWorkbenchLoader
-} from '@newlifex/page-logic';
+} from '@newlifex/cube';
+import { buildMonitorAxis } from '@/shared/monitor-axis';
 import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
 

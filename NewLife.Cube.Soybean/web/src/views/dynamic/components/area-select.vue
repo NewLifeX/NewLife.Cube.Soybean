@@ -11,7 +11,7 @@
 import { ref, watch } from 'vue';
 import { ElCascader } from 'element-plus';
 import type { CascaderProps } from 'element-plus';
-import type { AreaNode } from '@newlifex/api-core';
+import type { AreaNode } from '@/shared/area-types';
 import { cubeApi } from '@/api/cube';
 
 defineOptions({ name: 'AreaSelect' });
@@ -66,9 +66,9 @@ function toOption(node: AreaNode): AreaOption {
 }
 
 async function fetchChilds(parentId: number): Promise<AreaOption[]> {
-  const res = await cubeApi.area.getChilds(parentId);
+  const res = await cubeApi.area.getChildren(parentId);
 
-  return (res.data ?? []).map(toOption);
+  return ((res.data ?? []) as AreaNode[]).map(toOption);
 }
 
 const cascaderProps: CascaderProps = {
@@ -112,10 +112,10 @@ async function syncPath(value: unknown) {
   }
 
   try {
-    const res = await cubeApi.area.getParents(id);
+    const res = await cubeApi.area.getPath(id);
     if (token !== syncToken) return;
 
-    const chain = (res.data ?? []).slice().sort((a, b) => levelOf(a) - levelOf(b));
+    const chain = ((res.data ?? []) as AreaNode[]).slice().sort((a, b) => levelOf(a) - levelOf(b));
     if (!chain.length) {
       selected.value = [id];
       return;

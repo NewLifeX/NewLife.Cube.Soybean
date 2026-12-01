@@ -10,7 +10,7 @@ import {
   type DbDiffView,
   type DbItemView,
   type DbSchemaTableView
-} from '@newlifex/page-logic';
+} from '@/shared/db-schema';
 import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
 import PageHeader from '../components/page-header.vue';

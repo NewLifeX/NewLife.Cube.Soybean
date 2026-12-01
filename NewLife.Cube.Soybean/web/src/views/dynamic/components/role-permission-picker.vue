@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { parsePermissionString } from '@newlifex/cube';
 import {
   collectRolePermissionColumns,
   flattenRolePermissionTree,
   getPermissionCheckState,
   isMenuFlagGranted,
-  parsePermissionString,
   serializePermissionString,
   setMenuPermission,
   toggleMenuPermissionFlag
-} from '@newlifex/page-logic';
-import type { RolePermissionNode, RolePermissionRow } from '@newlifex/page-logic';
+} from '@/shared/role-permission';
+import type { RolePermissionNode, RolePermissionRow } from '@/shared/role-permission';
 import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';
@@ -78,7 +78,7 @@ function toggleFlag(row: RolePermissionRow, value: number, granted: boolean) {
 }
 
 async function load() {
-  const roleId = props.roleId > 0 ? props.roleId : Number(authStore.cubeInfo.roleID) || 0;
+  const roleId = props.roleId > 0 ? props.roleId : Number(authStore.cubeInfo.roleId) || 0;
   if (!roleId) {
     error.value = $t('page.form.permissionLoadFailed');
     return;

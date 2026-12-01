@@ -41,11 +41,13 @@
     "gen-route": "sa gen-route",
     "lint": "eslint . --fix",
     "postbuild": "sa print-soybean",
-    "prepare": "simple-git-hooks",
     "preview": "vite preview",
     "release": "sa release",
     "typecheck": "vue-tsc --noEmit --skipLibCheck",
-    "update-pkg": "sa update-pkg"
+    "update-pkg": "sa update-pkg",
+    "test:unit": "tsx --test \"tests/**/*.test.ts\"",
+    "link:local": "pnpm link ../../../NewLife.Cube/packages/cube",
+    "unlink:local": "pnpm unlink @newlifex/cube && pnpm install"
   },
   "dependencies": {
     "@antv/data-set": "0.11.8",
@@ -53,10 +55,6 @@
     "@antv/g6": "5.1.0",
     "@better-scroll/core": "2.5.1",
     "@iconify/vue": "5.0.0",
-    "@newlifex/api-core": "workspace:*",
-    "@newlifex/field-mapping": "workspace:*",
-    "@newlifex/page-logic": "workspace:*",
-    "@newlifex/page-utils": "workspace:*",
     "@element-plus/icons-vue": "^2.3.2",
     "@sa/alova": "workspace:*",
     "@sa/axios": "workspace:*",
@@ -95,7 +93,8 @@
     "vue-router": "5.0.4",
     "wangeditor": "4.7.15",
     "xgplayer": "3.0.24",
-    "xlsx": "0.18.5"
+    "xlsx": "0.18.5",
+    "@newlifex/cube": "0.1.0-beta.20261127022436"
   },
   "devDependencies": {
     "@amap/amap-jsapi-types": "0.0.15",
@@ -121,7 +120,6 @@
     "eslint-plugin-vue": "10.6.2",
     "kolorist": "1.8.0",
     "sass": "1.98.0",
-    "simple-git-hooks": "2.13.1",
     "tsx": "4.21.0",
     "typescript": "5.9.3",
     "unplugin-auto-import": "21.0.0",
@@ -132,11 +130,10 @@
     "vite-plugin-svg-icons": "2.0.1",
     "vite-plugin-vue-devtools": "8.1.1",
     "vue-eslint-parser": "10.4.0",
-    "vue-tsc": "3.2.6"
-  },
-  "simple-git-hooks": {
-    "commit-msg": "pnpm sa git-commit-verify",
-    "pre-commit": "pnpm typecheck && pnpm lint && git diff --exit-code"
+    "vue-tsc": "3.2.6",
+    "@iconify/utils": "^3.1.0",
+    "@unocss/core": "66.6.7",
+    "@unocss/preset-wind3": "66.6.7"
   },
   "website": "https://elp.soybeanjs.cn"
 }

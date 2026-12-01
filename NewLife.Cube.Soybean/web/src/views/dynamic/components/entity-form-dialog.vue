@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus';
-import type { FieldMapping } from '@newlifex/field-mapping';
-import { groupFieldsByCategory, isBlankValue } from '@newlifex/page-logic';
+import type { FieldMapping } from '@newlifex/cube';
+import { isBlankValue } from '@newlifex/cube';
+import { groupFieldsByCategory } from '@/shared/field-groups';
 import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import type { LoginConfig, OAuthProvider } from '@newlifex/api-core';
+import type { LoginConfig, OAuthProvider } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { useAuthStore } from '@/store/modules/auth';
 import { useForm, useFormRules } from '@/hooks/common/form';

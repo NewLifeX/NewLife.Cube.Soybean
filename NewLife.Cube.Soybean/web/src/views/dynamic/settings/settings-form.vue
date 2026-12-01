@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import type { PageMeta } from '@newlifex/api-core';
-import type { FieldMapping } from '@newlifex/field-mapping';
-import { resolveWidgets } from '@newlifex/field-mapping';
-import { groupFieldsByCategory } from '@newlifex/page-logic';
+import type { PageMeta } from '@newlifex/cube';
+import type { FieldMapping } from '@newlifex/cube';
+import { resolveWidgets } from '@newlifex/cube';
+import { groupFieldsByCategory } from '@/shared/field-groups';
 import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
 import { useSiteStore } from '@/store/modules/site';

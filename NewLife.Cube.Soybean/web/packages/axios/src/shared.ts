@@ -32,7 +32,8 @@ export async function transformResponse(response: AxiosResponse) {
   const responseType: ResponseType = (response.config?.responseType as ResponseType) || 'json';
   if (responseType === 'json') return;
 
-  const isJson = response.headers['content-type']?.includes('application/json');
+  const contentType = String(response.headers['content-type'] ?? '');
+  const isJson = contentType.includes('application/json');
   if (!isJson) return;
 
   if (responseType === 'blob') {

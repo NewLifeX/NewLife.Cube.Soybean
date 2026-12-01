@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import dayjs from 'dayjs';
-import type { WidgetLayoutMap, WorkbenchView, WorkbenchWidgetView } from '@newlifex/page-logic';
+import type { WidgetLayoutMap, WorkbenchView, WorkbenchWidgetView } from '@newlifex/cube';
 import {
   buildWidgetLayout,
   buildWorkbenchView,
@@ -9,7 +9,7 @@ import {
   createWorkbenchLoader,
   mergeWidgetsWithLayout,
   moveWidget
-} from '@newlifex/page-logic';
+} from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
 import { localStg } from '@/utils/storage';

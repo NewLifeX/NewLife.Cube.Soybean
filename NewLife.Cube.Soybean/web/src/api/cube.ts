@@ -1,11 +1,11 @@
-import { createCubeApi } from '@newlifex/api-core';
-import type { UserInfo } from '@newlifex/api-core';
+import { createCubeApi } from '@newlifex/cube';
+import type { UserInfo } from '@newlifex/cube';
 import { localStg } from '@/utils/storage';
 
 /**
  * 魔方 API 客户端
  *
- * 复用 @newlifex/api-core：实体/页面接口带 `/api` 前缀，认证与菜单等
+ * 复用 @newlifex/cube：实体/页面接口带 `/api` 前缀，认证与菜单等
  * 服务接口（/Auth、/Cube、/Sso 等）直接走同源根路径。
  * Token 统一存放在 soybean 的 localStg 中（key: token / refreshToken）。
  */

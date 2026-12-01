@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
-import type { SiteConfig } from '@newlifex/api-core';
+import type { SiteConfig } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { SetupStoreId } from '@/enum';
 import { $t } from '@/locales';
@@ -43,7 +43,7 @@ export const useSiteStore = defineStore(SetupStoreId.Site, () => {
   /** 重新拉取站点配置（后台保存品牌配置后调用，避免整页刷新） */
   async function refresh() {
     loading = null;
-    site.value = (await cubeApi.site.getSite(undefined, true).catch(() => null))?.data ?? site.value;
+    site.value = (await cubeApi.site.getSite().catch(() => null))?.data ?? site.value;
   }
 
   return {

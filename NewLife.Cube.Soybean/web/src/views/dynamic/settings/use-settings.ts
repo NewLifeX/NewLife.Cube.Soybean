@@ -1,5 +1,5 @@
 import { reactive } from 'vue';
-import type { PageMeta } from '@newlifex/api-core';
+import type { PageMeta } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 
 /** 设置页类型：单对象配置表单 / 列表型配置实体 */

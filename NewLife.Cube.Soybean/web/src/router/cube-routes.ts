@@ -1,5 +1,5 @@
 import type { ElegantConstRoute } from '@elegant-router/types';
-import type { MenuItem } from '@newlifex/api-core';
+import type { MenuItem } from '@newlifex/cube';
 import { getGlobalMenusByAuthRoutes } from '@/store/modules/route/shared';
 import { resolveIconName } from '@/utils/icon';
 

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import type { TableInstance } from 'element-plus';
-import { usePageLogic } from '@newlifex/page-logic/pinia';
-import { resolveColumnAlign, resolveColumnWidth } from '@newlifex/field-mapping';
-import type { FieldMapping } from '@newlifex/field-mapping';
-import { EXPORT_FORMATS, resolveUrl } from '@newlifex/page-utils';
+import { usePageLogic } from '@newlifex/cube/pinia';
+import { resolveColumnAlign, resolveColumnWidth } from '@newlifex/cube';
+import type { FieldMapping } from '@newlifex/cube';
+import { EXPORT_FORMATS, resolveUrl } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';
