@@ -1,15 +1,8 @@
 name: publish-beta
 
 on:
-  push:
-    branches: [ master ]
-    paths:
-      - 'NewLife.Cube.Soybean/**'
-      - 'CubeDemo/**'
-      - 'Doc/**'
-      - 'Directory.Build.props'
-      - '.github/workflows/**'
-      - '*.slnx'
+  # OIDC Trusted Publishing 配置完成后，再恢复 master push 自动发布 beta：
+  # 在 nuget.org 为 NewLifeX/NewLife.Cube.Soybean 的 publish-beta.yml 建策略。
   pull_request:
     branches: [ master ]
     paths:
