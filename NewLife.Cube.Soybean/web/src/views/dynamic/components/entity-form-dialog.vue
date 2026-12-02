@@ -3,15 +3,27 @@ import { computed, ref, watch } from 'vue';
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus';
 import type { FieldMapping } from '@newlifex/cube';
 import { isBlankValue } from '@newlifex/cube';
-import { groupFieldsByCategory } from '@/shared/field-groups';
 import { cubeApi } from '@/api/cube';
-import { getFieldValue } from '@/shared/field-lookup';
-import { $t } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';
+import { groupFieldsByCategory } from '@/shared/field-groups';
+import { getFieldValue } from '@/shared/field-lookup';
+import {
+  applyPresetDefaults,
+  fieldPatchOf,
+  firstEditableGroupIndex,
+  isFieldRequired,
+  isFieldVisible,
+  isVirtualField,
+  type FormPreset
+} from '@/shared/form-preset';
+import { $t } from '@/locales';
 import { buildTreeRows, formatCell, getRowValue, resolveImageSrc } from '../shared';
 import IconPicker from './icon-picker.vue';
 import RolePermissionPicker from './role-permission-picker.vue';
 import AreaSelect from './area-select.vue';
+import FileUploader from './file-uploader.vue';
+import RichEditor from './rich-editor.vue';
+import TimeSpanInput from './time-span-input.vue';
 
 defineOptions({ name: 'EntityFormDialog' });
 
@@ -36,6 +48,8 @@ interface Props {
   apiType?: string;
   /** 树形实体的扁平列表数据，用于把父级下拉渲染成树 */
   treeData?: Record<string, unknown>[];
+  /** 页面呈现配置（默认值/条件必填/条件显示） */
+  preset?: FormPreset | null;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -45,7 +59,8 @@ const props = withDefaults(defineProps<Props>(), {
   entityName: '',
   pkField: 'id',
   apiType: '',
-  treeData: () => []
+  treeData: () => [],
+  preset: null
 });
 
 const emit = defineEmits<{
@@ -74,8 +89,13 @@ const title = computed(() => {
   return $t(key, { name: props.entityName || '' }).trim();
 });
 
-/** 表单内部页签：按后端字段分类分组，未分类字段归入基础信息 */
-const formTabs = computed(() => groupFieldsByCategory(props.fields, item => item.field.category));
+/** 表单内部页签：按后端字段分类分组，未分类字段归入基础信息；visibleWhen=false 的字段不显示 */
+const formTabs = computed(() =>
+  groupFieldsByCategory(
+    props.fields.filter(item => isFieldVisible(item.field, model.value, props.preset)),
+    item => item.field.category
+  )
+);
 /** 当前页签下标（对应 formTabs 的索引） */
 const activeTab = ref('0');
 
@@ -91,7 +111,22 @@ function tabLabel(category: string) {
 }
 
 const wideWidgets = new Set(['textarea', 'html', 'markdown', 'json', 'code', 'file']);
-const changeTriggerWidgets = new Set(['switch', 'select', 'lov', 'lovMulti', 'date', 'datetime', 'time', 'number', 'area']);
+const changeTriggerWidgets = new Set([
+  'switch',
+  'select',
+  'lov',
+  'lovMulti',
+  'date',
+  'datetime',
+  'time',
+  'number',
+  'area',
+  'timeSpan',
+  'color',
+  'icon',
+  'file',
+  'image'
+]);
 
 function fieldLabel(item: FieldMapping) {
   return item.field.displayName || item.field.header || item.field.name;
@@ -121,7 +156,8 @@ const rules = computed<FormRules>(() => {
   const result: FormRules = {};
   if (isView.value) return result;
   for (const item of props.fields) {
-    if (!item.field.required || item.widget === 'readonly' || item.field.mapField) continue;
+    if (!isFieldRequired(item.field, model.value, props.preset)) continue;
+    if (item.widget === 'readonly' || item.field.mapField || isVirtualField(item.field)) continue;
     const rule: FormItemRule = {
       required: true,
       message: $t('page.form.required', { label: fieldLabel(item) }),
@@ -158,7 +194,7 @@ function mappedOptions(item: FieldMapping): { label: string; value: string }[] {
 
 /** 可编辑的映射下拉：字段有 mapField，且能从同表单取到候选项 */
 function isMappedSelect(item: FieldMapping) {
-  return !!item.field.mapField && mappedOptions(item).length > 0;
+  return Boolean(item.field.mapField) && mappedOptions(item).length > 0;
 }
 
 /** 取值/提交键：可编辑映射下拉取 mapField（如 RoleID），其余取字段名 */
@@ -244,7 +280,12 @@ async function loadDepartments() {
 function departmentValue(item: FieldMapping): string[] {
   const raw = model.value[item.field.name];
   if (Array.isArray(raw)) return raw.map(String);
-  return raw ? String(raw).split(',').map(value => value.trim()).filter(Boolean) : [];
+  return raw
+    ? String(raw)
+        .split(',')
+        .map(value => value.trim())
+        .filter(Boolean)
+    : [];
 }
 
 /** 树形多选值 → 部门编号列表串 */
@@ -285,6 +326,20 @@ function normalizeForControl(item: FieldMapping, raw: unknown): unknown {
     case 'select':
     case 'lov':
       return String(raw);
+    case 'timeSpan':
+    case 'mapInput': {
+      const num = Number(raw);
+      return Number.isNaN(num) ? undefined : num;
+    }
+    case 'color':
+    case 'icon':
+    case 'file':
+    case 'image':
+    case 'json':
+    case 'html':
+    case 'markdown':
+    case 'code':
+      return typeof raw === 'object' ? JSON.stringify(raw) : String(raw);
     default:
       return String(raw);
   }
@@ -299,9 +354,26 @@ function serializeValue(item: FieldMapping, value: unknown): unknown {
   }
   if (item.widget === 'switch') return value === true;
   if (item.widget === 'number') return typeof value === 'number' ? value : undefined;
+  if (item.widget === 'timeSpan' || item.widget === 'mapInput') {
+    const num = Number(value);
+    return Number.isNaN(num) ? undefined : num;
+  }
   if (item.widget === 'area') {
     const num = Number(value);
     return Number.isNaN(num) || num <= 0 ? undefined : num;
+  }
+  if (item.widget === 'color' || item.widget === 'file' || item.widget === 'image') {
+    return typeof value === 'string' ? value.trim() : '';
+  }
+  if (item.widget === 'json') {
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (!text) return undefined;
+    try {
+      JSON.parse(text);
+    } catch {
+      // JSON 非法时仍提交原文，由后端字段校验给出明确错误
+    }
+    return text;
   }
   // 图标字段允许清空，空串需真实提交，否则后端保留旧图标
   if (item.widget === 'icon') return typeof value === 'string' ? value.trim() : '';
@@ -415,6 +487,15 @@ function buildModel() {
       const preset = creatorDefault(item);
       if (preset.matched && !isBlankValue(preset.value)) next[name] = normalizeForControl(item, preset.value);
     }
+    // 页面呈现配置的默认值：新增时作为初值
+    Object.assign(
+      next,
+      applyPresetDefaults(
+        next,
+        props.fields.map(item => item.field),
+        props.preset
+      )
+    );
   }
 
   for (const item of props.fields) {
@@ -473,15 +554,57 @@ function imagePreviewSrc(item: FieldMapping) {
   return resolveImageSrc(model.value[item.field.name]);
 }
 
+/** JSON 字段校验：非法时提示，不阻断其余输入 */
+function validateJson(item: FieldMapping) {
+  const text = String(model.value[item.field.name] ?? '').trim();
+  if (!text) return true;
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    ElMessage.error($t('page.form.jsonInvalid'));
+    return false;
+  }
+}
+
+function formatJson(item: FieldMapping) {
+  const text = String(model.value[item.field.name] ?? '').trim();
+  if (!text) return;
+  try {
+    model.value[item.field.name] = JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    ElMessage.error($t('page.form.jsonInvalid'));
+  }
+}
+
+/** 附件类型后缀 → accept（对齐 _Form_File 词表） */
+function fileAccept(item: FieldMapping) {
+  const itemType = (item.field.itemType || '').toLowerCase();
+  if (itemType.includes('image')) return 'image/*';
+  if (itemType.includes('zip')) return '.zip,.rar,.7z';
+  if (itemType.includes('doc')) return '.doc,.docx';
+  if (itemType.includes('xls')) return '.xls,.xlsx';
+  if (itemType.includes('ppt')) return '.ppt,.pptx';
+  if (itemType.includes('pdf')) return '.pdf';
+  if (itemType.includes('xml')) return '.xml';
+  if (itemType.includes('json')) return '.json';
+  return '';
+}
+
 function buildPayload() {
   const payload: Record<string, unknown> = {};
   for (const item of props.fields) {
     const key = valueKey(item);
     const mapped = key !== item.field.name;
-    // 不可编辑的映射展示字段不提交；可编辑映射下拉按 mapField（如 RoleID）提交
-    if (item.widget === 'readonly' || (item.field.mapField && !mapped)) continue;
+    // 虚拟字段与不可编辑的映射展示字段不提交；可编辑映射下拉按 mapField（如 RoleID）提交
+    if (isVirtualField(item.field) || item.widget === 'readonly' || (item.field.mapField && !mapped)) continue;
     const name = item.field.name;
-    const value = serializeValue(item, model.value[name]);
+    let value = serializeValue(item, model.value[name]);
+    // 页面呈现配置的默认值：提交时留空按默认值回填
+    if (value === undefined && props.mode === 'add') {
+      const patch = fieldPatchOf(props.preset, name);
+      if (patch?.defaultValue !== undefined) value = patch.defaultValue;
+    }
     // 后端更新时整实体校验必填项，需提交全部表单字段；
     // 密码未改动或留空时不提交，避免把已有密码回写
     if (props.mode === 'edit' && item.widget === 'password') {
@@ -500,6 +623,13 @@ function buildPayload() {
 async function handleSubmit() {
   if (isView.value) {
     close();
+    return;
+  }
+  for (const item of props.fields) {
+    if (item.widget !== 'json') continue;
+    if (validateJson(item)) continue;
+    const index = formTabs.value.findIndex(group => group.fields.some(field => field.field.name === item.field.name));
+    if (index >= 0) activeTab.value = String(index);
     return;
   }
   try {
@@ -522,8 +652,9 @@ watch(
   () => props.modelValue,
   visible => {
     if (!visible) return;
-    activeTab.value = '0';
     buildModel();
+    // 默认选中第一个包含可编辑字段的页签（修复新增弹窗落在只读编号页签）
+    activeTab.value = String(firstEditableGroupIndex(formTabs.value));
     loadLovOptions();
     loadDepartments();
   },
@@ -561,140 +692,184 @@ watch(
               :prop="item.field.name"
               :class="{ 'md:col-span-2': isWide(item) || isPermissionField(item) || isRoleDepartmentField(item) }"
             >
-          <ElInput
-            v-if="isView"
-            :model-value="viewText(item)"
-            :type="isWide(item) ? 'textarea' : 'text'"
-            :rows="isWide(item) ? 3 : undefined"
-            disabled
-          />
-          <ElInput
-            v-else-if="item.widget === 'readonly'"
-            :model-value="readonlyText(item)"
-            disabled
-            :placeholder="item.field.description"
-          />
-          <ElInput
-            v-else-if="item.widget === 'password'"
-            v-model="model[item.field.name]"
-            type="password"
-            show-password
-            autocomplete="new-password"
-            :placeholder="item.field.description"
-          />
-          <RolePermissionPicker
-            v-else-if="isPermissionField(item)"
-            v-model="model[item.field.name]"
-            :api-type="props.apiType"
-            :role-id="roleId"
-          />
-          <ElTreeSelect
-            v-else-if="isRoleDepartmentField(item)"
-            :model-value="departmentValue(item)"
-            :data="departmentOptions"
-            node-key="value"
-            :props="{ label: 'label', children: 'children' }"
-            multiple
-            show-checkbox
-            :render-after-expand="false"
-            filterable
-            clearable
-            class="w-full"
-            :placeholder="item.field.description"
-            @update:model-value="setDepartmentValue(item, $event)"
-          />
-          <ElInput
-            v-else-if="isWide(item)"
-            v-model="model[item.field.name]"
-            type="textarea"
-            :rows="item.widget === 'html' || item.widget === 'markdown' ? 4 : 3"
-            :placeholder="item.field.description"
-          />
-          <ElInputNumber
-            v-else-if="item.widget === 'number'"
-            v-model="model[item.field.name]"
-            class="w-full"
-            controls-position="right"
-          />
-          <ElSwitch v-else-if="item.widget === 'switch'" v-model="model[item.field.name]" />
-          <ElDatePicker
-            v-else-if="item.widget === 'date'"
-            v-model="model[item.field.name]"
-            type="date"
-            value-format="YYYY-MM-DD"
-            class="w-full"
-          />
-          <ElDatePicker
-            v-else-if="item.widget === 'datetime'"
-            v-model="model[item.field.name]"
-            type="datetime"
-            value-format="YYYY-MM-DDTHH:mm:ss"
-            class="w-full"
-          />
-          <ElTimePicker
-            v-else-if="item.widget === 'time'"
-            v-model="model[item.field.name]"
-            value-format="HH:mm:ss"
-            class="w-full"
-          />
-          <ElTreeSelect
-            v-else-if="isTreeParentField(item)"
-            v-model="model[item.field.name]"
-            :data="parentTreeOptions"
-            node-key="value"
-            :props="{ label: 'label', children: 'children' }"
-            :render-after-expand="false"
-            default-expand-all
-            filterable
-            clearable
-            class="w-full"
-          />
-          <AreaSelect
-            v-else-if="item.widget === 'area'"
-            v-model="model[item.field.name]"
-            :level="areaLevel(item)"
-            :placeholder="item.field.description"
-          />
-          <ElSelect
-            v-else-if="isDropdown(item)"
-            v-model="model[item.field.name]"
-            :multiple="isMultiple(item)"
-            filterable
-            clearable
-            class="w-full"
-          >
-            <ElOption v-for="option in optionsOf(item)" :key="option.value" :label="option.label" :value="option.value" />
-          </ElSelect>
-          <div v-else-if="item.widget === 'icon'" class="icon-field">
-            <IconPicker v-model="model[item.field.name]" />
-            <ElInput
-              v-model="model[item.field.name]"
-              :placeholder="item.field.description || '点击左侧图标选择'"
-              class="icon-field__input"
-            />
-          </div>
-          <div v-else-if="item.widget === 'image'" class="image-field">
-            <img
-              v-if="imagePreviewSrc(item)"
-              :src="imagePreviewSrc(item)"
-              class="image-field__preview"
-              alt=""
-              draggable="false"
-            />
-            <div v-else class="image-field__preview image-field__preview--empty">
-              <SvgIcon icon="mdi:image-outline" class="text-20px" />
-            </div>
-            <ElInput
-              v-model="model[item.field.name]"
-              :placeholder="item.field.description || item.field.name"
-              class="image-field__input"
-            />
-          </div>
-          <ElInput
-            v-else
-            v-model="model[item.field.name]"
-            :placeholder="item.field.description || item.field.name"
-          />
+              <ElInput
+                v-if="isView || isVirtualField(item.field)"
+                :model-value="isView ? viewText(item) : readonlyText(item)"
+                :type="isWide(item) ? 'textarea' : 'text'"
+                :rows="isWide(item) ? 3 : undefined"
+                disabled
+              />
+              <ElInput
+                v-else-if="item.widget === 'readonly'"
+                :model-value="readonlyText(item)"
+                disabled
+                :placeholder="item.field.description"
+              />
+              <ElInput
+                v-else-if="item.widget === 'password'"
+                v-model="model[item.field.name]"
+                type="password"
+                show-password
+                autocomplete="new-password"
+                :placeholder="item.field.description"
+              />
+              <RolePermissionPicker
+                v-else-if="isPermissionField(item)"
+                v-model="model[item.field.name]"
+                :api-type="props.apiType"
+                :role-id="roleId"
+              />
+              <ElTreeSelect
+                v-else-if="isRoleDepartmentField(item)"
+                :model-value="departmentValue(item)"
+                :data="departmentOptions"
+                node-key="value"
+                :props="{ label: 'label', children: 'children' }"
+                multiple
+                show-checkbox
+                :render-after-expand="false"
+                filterable
+                clearable
+                class="w-full"
+                :placeholder="item.field.description"
+                @update:model-value="setDepartmentValue(item, $event)"
+              />
+              <RichEditor
+                v-else-if="item.widget === 'html'"
+                v-model="model[item.field.name]"
+                mode="html"
+                :placeholder="item.field.description"
+              />
+              <RichEditor
+                v-else-if="item.widget === 'markdown'"
+                v-model="model[item.field.name]"
+                mode="markdown"
+                :placeholder="item.field.description"
+              />
+              <div v-else-if="item.widget === 'json' || item.widget === 'code'" class="json-field">
+                <ElInput
+                  v-model="model[item.field.name]"
+                  type="textarea"
+                  :rows="6"
+                  :placeholder="item.field.description"
+                  class="flex-1"
+                  @blur="validateJson(item)"
+                />
+                <ElButton size="small" @click="formatJson(item)">JSON</ElButton>
+              </div>
+              <FileUploader
+                v-else-if="item.widget === 'image'"
+                v-model="model[item.field.name]"
+                :api-type="props.apiType"
+                :record-id="roleId"
+                accept="image/*"
+                image
+                :placeholder="item.field.description"
+              />
+              <FileUploader
+                v-else-if="item.widget === 'file'"
+                v-model="model[item.field.name]"
+                :api-type="props.apiType"
+                :record-id="roleId"
+                :accept="fileAccept(item)"
+                :placeholder="item.field.description"
+              />
+              <TimeSpanInput
+                v-else-if="item.widget === 'timeSpan'"
+                v-model="model[item.field.name]"
+                :unit="(item.props?.unit as 'milliseconds' | 'seconds' | 'minutes' | 'hours') || 'seconds'"
+              />
+              <ElColorPicker
+                v-else-if="item.widget === 'color'"
+                v-model="model[item.field.name]"
+                class="w-full"
+              />
+              <ElInputNumber
+                v-else-if="item.widget === 'mapInput'"
+                v-model="model[item.field.name]"
+                class="w-full"
+                controls-position="right"
+              />
+              <ElInput
+                v-else-if="isWide(item)"
+                v-model="model[item.field.name]"
+                type="textarea"
+                :rows="3"
+                :placeholder="item.field.description"
+              />
+              <ElInputNumber
+                v-else-if="item.widget === 'number'"
+                v-model="model[item.field.name]"
+                class="w-full"
+                controls-position="right"
+              />
+              <ElSwitch v-else-if="item.widget === 'switch'" v-model="model[item.field.name]" />
+              <ElDatePicker
+                v-else-if="item.widget === 'date'"
+                v-model="model[item.field.name]"
+                type="date"
+                value-format="YYYY-MM-DD"
+                class="w-full"
+              />
+              <ElDatePicker
+                v-else-if="item.widget === 'datetime'"
+                v-model="model[item.field.name]"
+                type="datetime"
+                value-format="YYYY-MM-DDTHH:mm:ss"
+                class="w-full"
+              />
+              <ElTimePicker
+                v-else-if="item.widget === 'time'"
+                v-model="model[item.field.name]"
+                value-format="HH:mm:ss"
+                class="w-full"
+              />
+              <ElTreeSelect
+                v-else-if="isTreeParentField(item)"
+                v-model="model[item.field.name]"
+                :data="parentTreeOptions"
+                node-key="value"
+                :props="{ label: 'label', children: 'children' }"
+                :render-after-expand="false"
+                default-expand-all
+                filterable
+                clearable
+                class="w-full"
+              />
+              <AreaSelect
+                v-else-if="item.widget === 'area'"
+                v-model="model[item.field.name]"
+                :level="areaLevel(item)"
+                :placeholder="item.field.description"
+              />
+              <ElSelect
+                v-else-if="isDropdown(item)"
+                v-model="model[item.field.name]"
+                :multiple="isMultiple(item)"
+                filterable
+                clearable
+                class="w-full"
+              >
+                <ElOption
+                  v-for="option in optionsOf(item)"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
+              </ElSelect>
+              <div v-else-if="item.widget === 'icon'" class="icon-field">
+                <IconPicker v-model="model[item.field.name]" />
+                <ElInput
+                  v-model="model[item.field.name]"
+                  :placeholder="item.field.description || '点击左侧图标选择'"
+                  class="icon-field__input"
+                />
+              </div>
+              <ElInput
+                v-else
+                v-model="model[item.field.name]"
+                :placeholder="item.field.description || item.field.name"
+              />
             </ElFormItem>
           </div>
         </ElTabPane>
@@ -723,6 +898,14 @@ watch(
 
 .entity-form__tabs :deep(.el-tabs__header) {
   margin-bottom: 12px;
+}
+
+/* JSON/代码字段：文本域 + 格式化按钮 */
+.json-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
 }
 
 /* 图标字段：可点击的图标预览 + 图标名输入 */

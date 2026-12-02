@@ -15,9 +15,33 @@ import { clearAuthStorage, getToken } from './shared';
 
 /** 用户信息字段清单：服务端返回后按大小写不敏感复制为 canonical 键 */
 const USER_INFO_KEYS = [
-  'id','name','displayName','sex','mail','mobile','avatar','roleId','roleName','online','enable',
-  'mailVerified','mobileVerified','birthday','logins','lastLogin','lastLoginIP','registerTime','permission','remark',
-  'enableTenant','tenantId','tenantCode','tenantName','tenantMode','isSystemAdmin','tenants'
+  'id',
+  'name',
+  'displayName',
+  'sex',
+  'mail',
+  'mobile',
+  'avatar',
+  'roleId',
+  'roleName',
+  'online',
+  'enable',
+  'mailVerified',
+  'mobileVerified',
+  'birthday',
+  'logins',
+  'lastLogin',
+  'lastLoginIP',
+  'registerTime',
+  'permission',
+  'remark',
+  'enableTenant',
+  'tenantId',
+  'tenantCode',
+  'tenantName',
+  'tenantMode',
+  'isSystemAdmin',
+  'tenants'
 ] as const;
 
 export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
@@ -147,22 +171,15 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
       const refreshToken = getFieldValue(loginToken, 'refreshToken');
 
       if (accessToken) {
-        const pass = await loginByToken({
-          accessToken: String(accessToken),
-          refreshToken: refreshToken === undefined || refreshToken === null ? undefined : String(refreshToken)
-        });
+        const pass = await completeLogin(
+          {
+            accessToken: String(accessToken),
+            refreshToken: refreshToken === undefined || refreshToken === null ? undefined : String(refreshToken)
+          },
+          redirect
+        );
 
         if (pass) {
-          // Check if the tab needs to be cleared
-          const isClear = checkTabClear();
-          let needRedirect = redirect;
-
-          if (isClear) {
-            // If the tab needs to be cleared,it means we don't need to redirect.
-            needRedirect = false;
-          }
-          await redirectFromLogin(needRedirect);
-
           window.$notification?.success({
             title: $t('page.login.common.loginSuccess'),
             message: $t('page.login.common.welcomeBack', { userName: userInfo.userName }),
@@ -176,11 +193,77 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
           Array.isArray(targets) && targets.length ? `账号待激活：${targets.join('、')}` : '账号待激活'
         );
       }
+
+      return res;
     } catch {
       // 错误提示由请求层统一处理
+      return null;
     } finally {
       endLoading();
     }
+  }
+
+  /** 验证码登录（短信/邮箱），category 取 mobile/mail */
+  async function loginByCode(
+    userName: string,
+    code: string,
+    category: 'mobile' | 'mail',
+    opts: { captchaId?: string; captchaCode?: string; redirect?: boolean } = {}
+  ) {
+    startLoading();
+
+    try {
+      const res = await cubeApi.user.login({
+        username: userName,
+        password: code,
+        category,
+        captchaId: opts.captchaId,
+        captchaCode: opts.captchaCode
+      });
+      const loginToken = getFieldValue(res, 'data') ?? res.data;
+      const accessToken = getFieldValue(loginToken, 'accessToken');
+      const refreshToken = getFieldValue(loginToken, 'refreshToken');
+
+      if (accessToken) {
+        const pass = await completeLogin(
+          {
+            accessToken: String(accessToken),
+            refreshToken: refreshToken === undefined || refreshToken === null ? undefined : String(refreshToken)
+          },
+          opts.redirect ?? true
+        );
+        if (pass) {
+          window.$notification?.success({
+            title: $t('page.login.common.loginSuccess'),
+            message: $t('page.login.common.welcomeBack', { userName: userInfo.userName }),
+            duration: 4500
+          });
+        }
+      }
+
+      return res;
+    } catch {
+      return null;
+    } finally {
+      endLoading();
+    }
+  }
+
+  /** 登录成功后的统一收尾：写入令牌、拉取用户信息、处理标签页并跳转 */
+  async function completeLogin(loginToken: { accessToken: string; refreshToken?: string }, redirect: boolean) {
+    const pass = await loginByToken(loginToken);
+    if (!pass) return false;
+
+    // Check if the tab needs to be cleared
+    const isClear = checkTabClear();
+    let needRedirect = redirect;
+
+    if (isClear) {
+      // If the tab needs to be cleared,it means we don't need to redirect.
+      needRedirect = false;
+    }
+    await redirectFromLogin(needRedirect);
+    return true;
   }
 
   async function loginByToken(loginToken: { accessToken: string; refreshToken?: string }) {
@@ -257,6 +340,10 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     resetStore,
     applyToken,
     login,
+    loginByCode,
+    loginByToken,
+    completeLogin,
+    getUserInfo,
     initUserInfo
   };
 });

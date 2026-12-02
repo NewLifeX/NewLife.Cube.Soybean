@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { buildSearchControl, dictValueOf, type SearchControl } from '../shared';
+import { buildSearchParams } from '@/shared/query';
+import { cubeApi } from '@/api/cube';
+import { $t } from '@/locales';
 
 defineOptions({ name: 'DynamicSearchBar' });
 
@@ -32,23 +35,15 @@ function resetModel() {
 }
 
 function toParams() {
-  const params: Record<string, unknown> = {};
-
-  props.controls.forEach(control => {
-    const value = model[control.key];
-    if (value === undefined || value === null || value === '') return;
-
-    if (control.kind === 'range' && Array.isArray(value)) {
-      const [start, end] = value as string[];
-      if (start) params[control.key] = start;
-      if (end && control.endKey) params[control.endKey] = end;
-      return;
-    }
-
-    params[control.key] = value;
-  });
-
-  return params;
+  return buildSearchParams(
+    model,
+    props.controls.map(control => ({
+      name: control.field.name,
+      kind: control.kind === 'date' || control.kind === 'datetime' ? 'range' : control.kind,
+      key: control.key,
+      endKey: control.endKey
+    }))
+  );
 }
 
 function handleSearch() {
@@ -64,6 +59,48 @@ watch(
   () => props.controls,
   () => resetModel()
 );
+
+function optionsOf(control: SearchControl) {
+  if (control.field.dataSource) {
+    return Object.entries(control.field.dataSource).map(([key, label]) => ({
+      label: String(label),
+      value: dictValueOf(key)
+    }));
+  }
+  const code = control.field.lovCode;
+  return (code && lovOptions.value[code]) || [];
+}
+
+/** 远程值集下拉选项（搜索字段带 lovCode 且无本地数据字典时） */
+const lovOptions = ref<Record<string, Array<{ label: string; value: string }>>>({});
+
+async function loadLovOptions() {
+  const codes = [
+    ...new Set(
+      props.controls
+        .filter(control => control.field.lovCode && !control.field.dataSource)
+        .map(control => control.field.lovCode as string)
+    )
+  ].filter(code => !lovOptions.value[code]);
+  if (!codes.length) return;
+
+  try {
+    const res = await cubeApi.page.lookup(codes.join(','));
+    const dict = (res.data ?? {}) as Record<string, Array<Record<string, unknown>>>;
+    const next = { ...lovOptions.value };
+    Object.entries(dict).forEach(([code, rows]) => {
+      next[code] = (rows ?? []).map(row => ({
+        value: String(row.value ?? row.id ?? row.key ?? ''),
+        label: String(row.text ?? row.name ?? row.label ?? row.value ?? '')
+      }));
+    });
+    lovOptions.value = next;
+  } catch {
+    // 值集不可用时退回文本输入
+  }
+}
+
+onMounted(loadLovOptions);
 </script>
 
 <template>
@@ -74,7 +111,7 @@ watch(
           <ElInput
             v-if="control.kind === 'keyword' || control.kind === 'text'"
             v-model="model[control.key]"
-            :placeholder="control.kind === 'keyword' ? '关键字' : `请输入${control.field.displayName || control.field.name}`"
+            :placeholder="control.kind === 'keyword' ? $t('page.search.keywordPlaceholder') : control.field.description || `请输入${control.field.displayName || control.field.name}`"
             clearable
             @keyup.enter="handleSearch"
           />
@@ -84,37 +121,47 @@ watch(
             class="w-full"
             controls-position="right"
           />
+          <ElSwitch v-else-if="control.kind === 'fileExists'" v-model="model[control.key]" />
           <ElDatePicker
-            v-else-if="control.kind === 'range' || control.kind === 'date' || control.kind === 'datetime'"
+            v-else-if="control.kind === 'range' || control.kind === 'dateRange' || control.kind === 'date' || control.kind === 'datetime'"
             v-model="model[control.key]"
-            :type="control.kind === 'range' ? 'datetimerange' : control.kind === 'date' ? 'date' : 'datetime'"
+            :type="
+              control.kind === 'range' || control.kind === 'dateRange'
+                ? control.kind === 'dateRange'
+                  ? 'daterange'
+                  : 'datetimerange'
+                : control.kind === 'date'
+                  ? 'date'
+                  : 'datetime'
+            "
             class="w-full"
-            :value-format="control.kind === 'date' ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss'"
-            start-placeholder="开始"
-            end-placeholder="结束"
+            :value-format="control.kind === 'date' || control.kind === 'dateRange' ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss'"
+            :start-placeholder="$t('page.search.startTime')"
+            :end-placeholder="$t('page.search.endTime')"
           />
           <ElSelect
-            v-else-if="control.kind === 'select'"
+            v-else-if="control.kind === 'select' || control.kind === 'lov'"
             v-model="model[control.key]"
             class="w-full"
             clearable
-            placeholder="全部"
+            :placeholder="$t('page.search.all')"
           >
             <ElOption
-              v-for="(label, key) in control.field.dataSource || { true: '是', false: '否' }"
-              :key="key"
-              :label="label"
-              :value="dictValueOf(key)"
+              v-for="option in optionsOf(control)"
+              :key="String(option.value)"
+              :label="option.label"
+              :value="option.value"
             />
           </ElSelect>
+          <ElInput v-else v-model="model[control.key]" clearable @keyup.enter="handleSearch" />
         </ElFormItem>
       </div>
       <div class="dynamic-search__actions">
         <ElFormItem label=" ">
-          <ElButton type="primary" :loading="loading" @click="handleSearch">查询</ElButton>
-          <ElButton @click="handleReset">重置</ElButton>
+          <ElButton type="primary" :loading="loading" @click="handleSearch">{{ $t('page.search.query') }}</ElButton>
+          <ElButton @click="handleReset">{{ $t('page.search.reset') }}</ElButton>
           <ElButton v-if="collapsible" text @click="expanded = !expanded">
-            {{ expanded ? '收起' : '展开' }}
+            {{ expanded ? $t('page.search.collapse') : $t('page.search.expand') }}
             <SvgIcon :icon="expanded ? 'mdi:chevron-up' : 'mdi:chevron-down'" class="ml-4px text-icon" />
           </ElButton>
         </ElFormItem>

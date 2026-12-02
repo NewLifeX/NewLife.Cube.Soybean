@@ -6,7 +6,6 @@ import { getFieldValue } from '@/shared/field-lookup';
 import { SetupStoreId } from '@/enum';
 import { $t } from '@/locales';
 
-/** 站点品牌配置（/Cube/Site，匿名可访问） */
 /** 归一化站点配置：服务端可能调整字段大小写，页面只消费 canonical 键 */
 function normalizeSite(raw: unknown): SiteConfig {
   if (!raw || typeof raw !== 'object') return {};
@@ -21,6 +20,7 @@ function normalizeSite(raw: unknown): SiteConfig {
   };
 }
 
+/** 站点品牌配置（/Cube/Site，匿名可访问） */
 export const useSiteStore = defineStore(SetupStoreId.Site, () => {
   const site = ref<SiteConfig>({});
 
@@ -47,6 +47,7 @@ export const useSiteStore = defineStore(SetupStoreId.Site, () => {
       .getSite()
       .then(res => {
         site.value = normalizeSite(getFieldValue(res, 'data') ?? res.data);
+        applyBranding();
       })
       .catch(() => {
         loading = null;
@@ -55,12 +56,32 @@ export const useSiteStore = defineStore(SetupStoreId.Site, () => {
     return loading;
   }
 
+  /** 站点品牌写入标题与 favicon，后台修改后无需刷新页面 */
+  function applyBranding() {
+    if (typeof document === 'undefined') return;
+
+    if (site.value.name) document.title = site.value.name;
+
+    const icon = logo.value;
+    if (!icon) return;
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.href = icon;
+  }
+
   /** 重新拉取站点配置（后台保存品牌配置后调用，避免整页刷新） */
   async function refresh() {
     loading = null;
     const res = await cubeApi.site.getSite().catch(() => null);
     const data = getFieldValue(res, 'data') ?? res?.data;
-    if (data) site.value = normalizeSite(data);
+    if (data) {
+      site.value = normalizeSite(data);
+      applyBranding();
+    }
   }
 
   return {

@@ -3,6 +3,9 @@ import type { DataField } from '@newlifex/cube';
 import type { FieldMapping } from '@newlifex/cube';
 import { resolveUrl } from '@newlifex/cube';
 import { getFieldValue } from '@/shared/field-lookup';
+import { formatByItemType, isMinDate } from '@/shared/number-format';
+
+export { buildTreeRows } from '@/shared/tree-data';
 
 /** 行数据取值：先精确匹配字段，找不到再忽略大小写匹配（服务端可能调整返回字段大小写） */
 export function getRowValue(row: Record<string, unknown>, name: string) {
@@ -19,9 +22,15 @@ export function formatCell(field: DataField, row: Record<string, unknown>) {
   const value = getRowValue(row, field.name);
   if (value === null || value === undefined || value === '') return '';
 
+  // ItemType 专属格式：percent/money/decimal/TimeSpan/Time/GMK
+  const itemText = formatByItemType(value, field);
+  if (itemText !== null) return itemText;
+
   if (typeof value === 'boolean') return value ? '是' : '否';
 
   if (isDateField(field)) {
+    // 后端 DateTime.MinValue 表示未填写，列表留空
+    if (isMinDate(value)) return '';
     const text = String(value);
     // 后端 GetValue 可能下发仅含时间的展示值（如审计日志今天只显示 HH:mm:ss），无法解析时原样展示
     const date = dayjs(text);
@@ -32,10 +41,10 @@ export function formatCell(field: DataField, row: Record<string, unknown>) {
     return date.format(isDateOnly ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss');
   }
 
-  // 有数据字典时按字典翻译
+  // 有数据字典时按字典翻译（值键大小写不敏感）
   if (field.dataSource) {
-    const hit = field.dataSource[String(value)];
-    if (hit !== undefined) return hit;
+    const key = Object.keys(field.dataSource).find(item => item.toLowerCase() === String(value).toLowerCase());
+    if (key !== undefined) return field.dataSource[key];
   }
 
   if (Array.isArray(value)) return value.join(', ');
@@ -59,7 +68,18 @@ export function resolveImageSrc(value: unknown) {
 }
 
 /** 搜索控件类型 */
-export type SearchKind = 'keyword' | 'range' | 'date' | 'datetime' | 'select' | 'text' | 'number';
+export type SearchKind =
+  | 'keyword'
+  | 'range'
+  | 'dateRange'
+  | 'date'
+  | 'datetime'
+  | 'select'
+  | 'lov'
+  | 'area'
+  | 'text'
+  | 'number'
+  | 'fileExists';
 
 export interface SearchControl {
   field: DataField;
@@ -82,13 +102,21 @@ export function buildSearchControl(field: DataField): SearchControl {
   const typeName = (field.typeName || '').toLowerCase();
   const itemType = (field.itemType || '').toLowerCase();
 
+  // 附件存在性：附件前缀 → 布尔开关
+  if (itemType.startsWith('image') || itemType.startsWith('file')) {
+    return { field, kind: 'fileExists', key: field.name };
+  }
+  if (itemType.startsWith('area')) return { field, kind: 'area', key: field.name };
+
   if (typeName === 'datetime' || typeName === 'datetimeoffset' || typeName === 'date') {
     const dateOnly = typeName === 'date' || itemType === 'date' || /(date|day)$/i.test(field.name);
     return { field, kind: dateOnly ? 'date' : 'datetime', key: field.name };
   }
 
-  if (typeName === 'boolean' || field.dataSource) {
-    return { field, kind: 'select', key: field.name };
+  if (typeName === 'boolean') return { field, kind: 'select', key: field.name };
+  if (field.lovCode) return { field, kind: 'lov', key: field.name };
+  if (field.dataSource) {
+    return { field, kind: itemType.includes('multiple') && !itemType.includes('multipleSelect') ? 'lov' : 'select', key: field.name };
   }
 
   if (['int32', 'int64', 'int16', 'decimal', 'double', 'single', 'float'].includes(typeName)) {
@@ -102,7 +130,7 @@ export interface SearchValues {
   [key: string]: unknown;
 }
 
-/** 收集搜索参数，剔除空值 */
+/** 收集搜索参数，剔除空值（不拆分区间，区间拆分由搜索控件定义驱动） */
 export function buildSearchParams(values: SearchValues) {
   const params: Record<string, unknown> = {};
 
@@ -127,41 +155,4 @@ export function dictValueOf(key: string) {
 /** 字段排序是否允许（虚拟列与链接列不参与后端排序） */
 export function canSort(field: FieldMapping) {
   return !field.field.virtual && !field.field.url;
-}
-
-/** 父字段候选名：后端 JSON 为 camelCase，元数据为 PascalCase */
-const TREE_PARENT_KEYS = ['parentID', 'parentId', 'ParentID', 'ParentId'];
-
-/**
- * 把扁平列表按父字段组装成树（`setting.tree` 为真的列表用）。
- * 找不到父节点的行按根节点处理，保持同层原顺序；入参不被修改。
- */
-export function buildTreeRows(rows: Record<string, unknown>[], pkField = 'id') {
-  if (!rows.length) return [];
-
-  const parentKey = TREE_PARENT_KEYS.find(key => rows.some(row => key in row));
-  if (!parentKey) return rows;
-
-  const idOf = (row: Record<string, unknown>) => String(getRowValue(row, pkField) ?? '');
-
-  const nodes = new Map<string, Record<string, unknown>>();
-  rows.forEach(row => nodes.set(idOf(row), { ...row }));
-
-  const roots: Record<string, unknown>[] = [];
-  rows.forEach(row => {
-    const node = nodes.get(idOf(row))!;
-    const parentId = row[parentKey];
-    const parent = parentId === null || parentId === undefined ? undefined : nodes.get(String(parentId));
-
-    if (!parent || parent === node) {
-      roots.push(node);
-      return;
-    }
-
-    const children = (parent.children as Record<string, unknown>[] | undefined) ?? [];
-    children.push(node);
-    parent.children = children;
-  });
-
-  return roots;
 }

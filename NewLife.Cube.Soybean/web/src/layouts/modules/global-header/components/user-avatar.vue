@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { VNode } from 'vue';
+import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/store/modules/auth';
 import { useRouterPush } from '@/hooks/common/router';
 import { useSvgIcon } from '@/hooks/common/icon';
@@ -9,6 +10,7 @@ import { $t } from '@/locales';
 defineOptions({ name: 'UserAvatar' });
 
 const authStore = useAuthStore();
+const router = useRouter();
 const { routerPushByKey, toLogin } = useRouterPush();
 const { SvgIconVNode } = useSvgIcon();
 
@@ -16,7 +18,7 @@ function loginOrRegister() {
   toLogin();
 }
 
-type DropdownKey = 'logout';
+type DropdownKey = 'profile' | 'security' | 'logout';
 
 type DropdownOption = {
   key: DropdownKey;
@@ -26,6 +28,16 @@ type DropdownOption = {
 
 const options = computed(() => {
   const opts: DropdownOption[] = [
+    {
+      label: $t('page.shell.profile'),
+      key: 'profile',
+      icon: SvgIconVNode({ icon: 'ph:user-circle', fontSize: 18 })
+    },
+    {
+      label: $t('page.shell.security'),
+      key: 'security',
+      icon: SvgIconVNode({ icon: 'ph:shield-check', fontSize: 18 })
+    },
     {
       label: $t('common.logout'),
       key: 'logout',
@@ -49,9 +61,10 @@ function logout() {
 }
 
 function handleDropdown(key: DropdownKey) {
-  if (key === 'logout') {
-    logout();
-  } else {
+  if (key === 'logout') logout();
+  else if (key === 'profile') router.push('/profile');
+  else if (key === 'security') router.push('/profile/security');
+  else {
     // If your other options are jumps from other routes, they will be directly supported here
     routerPushByKey(key);
   }
@@ -63,7 +76,7 @@ function handleDropdown(key: DropdownKey) {
     {{ $t('page.login.common.loginOrRegister') }}
   </ElButton>
 
-  <ElDropdown class="px-14px" trigger="click" @command="handleDropdown">
+  <ElDropdown class="user-menu-trigger px-14px" trigger="click" @command="handleDropdown">
     <template #dropdown>
       <ElDropdownMenu>
         <ElDropdownItem

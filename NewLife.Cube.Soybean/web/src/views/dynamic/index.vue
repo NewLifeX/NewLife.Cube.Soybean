@@ -8,6 +8,7 @@ import DbPage from './pages/db-page.vue';
 import ServerInfoPage from './pages/server-info.vue';
 import WidgetPage from './pages/widget-page.vue';
 import LovPage from './pages/lov-page.vue';
+import EntityFormPage from './pages/form-page.vue';
 import { findSettingsEntry } from './settings/use-settings';
 
 defineOptions({ name: 'DynamicPage' });
@@ -40,6 +41,14 @@ const title = computed(() => (route.meta.title as string) || (route.meta.i18nKey
 
 const normalizedPath = computed(() => currentPath.value.toLowerCase());
 
+/** 表单动作路由：/{type}/Add|New|Edit|Detail（可带 ?id=） */
+const formRoute = computed(() => {
+  const match = /\/(add|new|edit|detail)$/i.exec(currentPath.value);
+  if (!match) return null;
+  const mode = match[1].toLowerCase() === 'edit' ? 'edit' : match[1].toLowerCase() === 'detail' ? 'view' : 'add';
+  return { type: currentPath.value.slice(0, -match[0].length), mode } as const;
+});
+
 const settingsEntry = computed(() => findSettingsEntry(currentPath.value));
 
 const isWidget = computed(() => normalizedPath.value === '/cube/widget');
@@ -55,5 +64,6 @@ const isLov = computed(() => normalizedPath.value === '/admin/lov');
   <DbPage v-else-if="isDb" />
   <LovPage v-else-if="isLov" />
   <SettingsPage v-else-if="settingsEntry" :controller="settingsEntry.controller" />
+  <EntityFormPage v-else-if="formRoute" :key="currentPath" :type="formRoute.type" :mode="formRoute.mode" />
   <EntityList v-else :key="apiType" :type="apiType" :title="title" />
 </template>

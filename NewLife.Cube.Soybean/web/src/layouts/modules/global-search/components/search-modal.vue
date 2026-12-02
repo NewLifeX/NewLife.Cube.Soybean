@@ -5,6 +5,7 @@ import { onKeyStroke, useDebounceFn } from '@vueuse/core';
 import type { InputInstance } from 'element-plus';
 import { useRouteStore } from '@/store/modules/route';
 import { useAppStore } from '@/store/modules/app';
+import { searchMenus, type MenuSearchNode } from '@/shared/menu-search';
 import { $t } from '@/locales';
 import SearchResult from './search-result.vue';
 import SearchFooter from './search-footer.vue';
@@ -27,12 +28,36 @@ const visible = defineModel<boolean>('show', { required: true });
 
 const searchInput = ref<InputInstance>();
 
+function toSearchNodes(menus: App.Global.Menu[]): MenuSearchNode[] {
+  return menus.map(menu => ({
+    displayName: menu.i18nKey ? $t(menu.i18nKey) : menu.label,
+    url: menu.routePath,
+    children: menu.children?.length ? toSearchNodes(menu.children) : undefined
+  }));
+}
+
 function search() {
-  resultOptions.value = routeStore.searchMenus.filter(menu => {
-    const trimKeyword = keyword.value.toLocaleLowerCase().trim();
-    const title = (menu.i18nKey ? $t(menu.i18nKey) : menu.label).toLocaleLowerCase();
-    return trimKeyword && title.includes(trimKeyword);
-  });
+  const text = keyword.value.trim();
+  if (!text) {
+    resultOptions.value = [];
+    activePath.value = '';
+    return;
+  }
+
+  // 支持显示名/地址/拼音全拼/首字母与父级路径多关键字匹配
+  const byPath = new Map<string, App.Global.Menu>(
+    routeStore.searchMenus.map(menu => [String(menu.routePath), menu])
+  );
+  const hits = searchMenus(toSearchNodes(routeStore.menus), text, 20);
+  const seen = new Set<string>();
+  const list: App.Global.Menu[] = [];
+  for (const hit of hits) {
+    const menu = byPath.get(hit.path);
+    if (!menu || seen.has(menu.routePath)) continue;
+    seen.add(menu.routePath);
+    list.push(menu);
+  }
+  resultOptions.value = list;
 
   activePath.value = resultOptions.value[0]?.routePath ?? '';
 }
@@ -80,7 +105,7 @@ function getActivePathIndex() {
 function handleEnter() {
   if (resultOptions.value?.length === 0 || activePath.value === '') return;
   handleClose();
-  router.push(activePath.value);
+  router.push({ path: activePath.value });
 }
 
 function registerShortcut() {
@@ -113,6 +138,7 @@ registerShortcut();
     <ElInput
       ref="searchInput"
       v-model="keyword"
+      class="menu-search-input"
       clearable
       :placeholder="$t('common.keywordSearch')"
       @input="handleSearch"

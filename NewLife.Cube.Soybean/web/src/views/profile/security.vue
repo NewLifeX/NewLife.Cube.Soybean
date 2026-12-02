@@ -1,0 +1,355 @@
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { cubeApi } from '@/api/cube';
+import { getFieldValue } from '@/shared/field-lookup';
+import { useAuthStore } from '@/store/modules/auth';
+import { $t } from '@/locales';
+
+defineOptions({ name: 'ProfileSecurityPage' });
+
+const router = useRouter();
+const authStore = useAuthStore();
+
+const panel = ref<'mail' | 'sms' | null>(null);
+const contact = reactive({ account: '', code: '' });
+const sending = ref(false);
+const verifying = ref(false);
+
+const pwd = reactive({ oldPassword: '', newPassword: '', newPassword2: '' });
+const pwdSaving = ref(false);
+
+const mfaEnabled = ref(false);
+const mfaAvailable = ref(false);
+const mfaSetup = ref<{ qrCodeUri: string; secret: string } | null>(null);
+const mfaCode = ref('');
+const mfaBusy = ref(false);
+const backupCodes = ref<string[] | null>(null);
+const disableVisible = ref(false);
+const disableCode = ref('');
+
+const closeVisible = ref(false);
+const closeBusy = ref(false);
+
+const mail = () => String(authStore.cubeInfo.mail ?? '');
+const mobile = () => String(authStore.cubeInfo.mobile ?? '');
+
+async function loadMfaStatus() {
+  try {
+    const data = getFieldValue(await cubeApi.user.mfaStatus(), 'data');
+    mfaEnabled.value = Boolean(getFieldValue(data, 'enabled'));
+    mfaAvailable.value = Boolean(getFieldValue(data, 'available'));
+  } catch {
+    mfaAvailable.value = false;
+  }
+}
+
+function openPanel(value: 'mail' | 'sms') {
+  panel.value = panel.value === value ? null : value;
+  contact.account = value === 'mail' ? mail() : mobile();
+  contact.code = '';
+}
+
+async function sendVerifyCode() {
+  const target = contact.account.trim();
+  if (!target) {
+    window.$message?.warning(panel.value === 'mail' ? $t('page.auth.mailPlaceholder') : $t('page.auth.mobilePlaceholder'));
+    return;
+  }
+  sending.value = true;
+  try {
+    await cubeApi.user.sendCode({
+      channel: panel.value === 'mail' ? 'Mail' : 'Sms',
+      username: target,
+      action: 'bind'
+    });
+    window.$message?.success($t('page.auth.sendSuccess'));
+  } catch {
+    // 请求层已提示
+  } finally {
+    sending.value = false;
+  }
+}
+
+async function verifyContact() {
+  const target = contact.account.trim();
+  if (!target || !contact.code.trim()) {
+    window.$message?.warning($t('page.auth.codePlaceholder'));
+    return;
+  }
+  verifying.value = true;
+  try {
+    await cubeApi.user.verifyContact({
+      channel: panel.value === 'mail' ? 'Mail' : 'Sms',
+      account: target,
+      code: contact.code.trim()
+    });
+    window.$message?.success($t('page.auth.verifySuccess'));
+    panel.value = null;
+    await authStore.getUserInfo();
+  } catch {
+    // 请求层已提示
+  } finally {
+    verifying.value = false;
+  }
+}
+
+async function changePassword() {
+  if (!pwd.newPassword || pwd.newPassword.length < 8) {
+    window.$message?.warning($t('page.auth.passwordRule'));
+    return;
+  }
+  if (pwd.newPassword !== pwd.newPassword2) {
+    window.$message?.warning($t('page.auth.confirmNewPasswordPlaceholder'));
+    return;
+  }
+
+  pwdSaving.value = true;
+  try {
+    await cubeApi.user.changePassword({
+      oldPassword: pwd.oldPassword,
+      newPassword: pwd.newPassword,
+      newPassword2: pwd.newPassword2
+    });
+    window.$message?.success($t('page.auth.passwordChanged'));
+    pwd.oldPassword = '';
+    pwd.newPassword = '';
+    pwd.newPassword2 = '';
+  } catch {
+    // 请求层已提示
+  } finally {
+    pwdSaving.value = false;
+  }
+}
+
+async function setupMfa() {
+  mfaBusy.value = true;
+  try {
+    const data = getFieldValue(await cubeApi.user.mfaSetup(), 'data');
+    const qrCodeUri = getFieldValue(data, 'qrCodeUri');
+    const secret = getFieldValue(data, 'secret');
+    mfaSetup.value = data ? { qrCodeUri: String(qrCodeUri ?? ''), secret: String(secret ?? '') } : null;
+  } catch {
+    // 请求层已提示
+  } finally {
+    mfaBusy.value = false;
+  }
+}
+
+async function activateMfa() {
+  if (!mfaCode.value) return;
+  mfaBusy.value = true;
+  try {
+    const res = await cubeApi.user.mfaActivate(mfaCode.value);
+    const codes = getFieldValue(getFieldValue(res, 'data'), 'backupCodes');
+    backupCodes.value = Array.isArray(codes) ? codes.map(String) : [];
+    mfaEnabled.value = true;
+    mfaSetup.value = null;
+    mfaCode.value = '';
+    window.$message?.success($t('page.auth.mfaEnabledDone'));
+  } catch {
+    // 请求层已提示
+  } finally {
+    mfaBusy.value = false;
+  }
+}
+
+async function disableMfa() {
+  if (!disableCode.value) return;
+  mfaBusy.value = true;
+  try {
+    await cubeApi.user.mfaDisable(disableCode.value);
+    mfaEnabled.value = false;
+    disableVisible.value = false;
+    disableCode.value = '';
+    window.$message?.success($t('page.auth.mfaDisabledDone'));
+  } catch {
+    // 请求层已提示
+  } finally {
+    mfaBusy.value = false;
+  }
+}
+
+async function closeAccount() {
+  closeBusy.value = true;
+  try {
+    await cubeApi.user.closeAccount();
+    closeVisible.value = false;
+    window.$message?.success($t('page.auth.closeAccountDone'));
+    await authStore.resetStore();
+    await router.push('/login');
+  } catch {
+    window.$message?.error($t('page.auth.closeAccountFailed'));
+  } finally {
+    closeBusy.value = false;
+  }
+}
+
+onMounted(loadMfaStatus);
+</script>
+
+<template>
+  <div class="security-page">
+    <ElCard shadow="never">
+      <template #header>{{ $t('page.auth.contactVerify') }}</template>
+      <ElDescriptions :column="1" border>
+        <ElDescriptionsItem :label="$t('page.auth.email')">
+          <div class="flex-y-center gap-8px">
+            <span>{{ mail() || $t('page.auth.unbound') }}</span>
+            <ElTag v-if="mail()" :type="authStore.cubeInfo.mailVerified ? 'success' : 'warning'" size="small">
+              {{ authStore.cubeInfo.mailVerified ? $t('page.auth.mailVerified') : $t('page.auth.unverified') }}
+            </ElTag>
+            <ElButton v-if="mail()" size="small" @click="openPanel('mail')">
+              {{ authStore.cubeInfo.mailVerified ? $t('page.auth.change') : $t('page.auth.verify') }}
+            </ElButton>
+          </div>
+        </ElDescriptionsItem>
+        <ElDescriptionsItem :label="$t('page.auth.mobile')">
+          <div class="flex-y-center gap-8px">
+            <span>{{ mobile() || $t('page.auth.unbound') }}</span>
+            <ElTag v-if="mobile()" :type="authStore.cubeInfo.mobileVerified ? 'success' : 'warning'" size="small">
+              {{ authStore.cubeInfo.mobileVerified ? $t('page.auth.mobileVerified') : $t('page.auth.unverified') }}
+            </ElTag>
+            <ElButton v-if="mobile()" size="small" @click="openPanel('sms')">
+              {{ authStore.cubeInfo.mobileVerified ? $t('page.auth.change') : $t('page.auth.verify') }}
+            </ElButton>
+          </div>
+        </ElDescriptionsItem>
+      </ElDescriptions>
+
+      <ElForm v-if="panel" label-position="top" class="mt-16px max-w-520px">
+        <ElFormItem :label="panel === 'mail' ? $t('page.auth.newMail') : $t('page.auth.newMobile')" required>
+          <ElInput v-model="contact.account" :placeholder="panel === 'mail' ? $t('page.auth.mailPlaceholder') : $t('page.auth.mobilePlaceholder')" />
+        </ElFormItem>
+        <ElFormItem :label="$t('page.auth.codePlaceholder')" required>
+          <div class="w-full flex gap-8px">
+            <ElInput v-model="contact.code" maxlength="6" />
+            <ElButton :loading="sending" @click="sendVerifyCode">{{ $t('page.auth.sendVerifyCode') }}</ElButton>
+          </div>
+        </ElFormItem>
+        <ElButton type="primary" :loading="verifying" @click="verifyContact">{{ $t('page.auth.verify') }}</ElButton>
+      </ElForm>
+    </ElCard>
+
+    <ElCard shadow="never">
+      <template #header>{{ $t('page.auth.changePassword') }}</template>
+      <ElForm label-position="top" class="max-w-520px">
+        <ElFormItem :label="$t('page.auth.oldPassword')">
+          <ElInput v-model="pwd.oldPassword" type="password" show-password autocomplete="current-password" :placeholder="$t('page.auth.oldPasswordPlaceholder')" />
+        </ElFormItem>
+        <ElFormItem :label="$t('page.auth.newPassword')" required>
+          <ElInput v-model="pwd.newPassword" type="password" show-password autocomplete="new-password" :placeholder="$t('page.auth.newPasswordPlaceholder')" />
+          <div class="pt-4px text-12px text-[var(--el-text-color-secondary)]">{{ $t('page.auth.passwordRule') }}</div>
+        </ElFormItem>
+        <ElFormItem :label="$t('page.auth.confirmNewPassword')" required>
+          <ElInput v-model="pwd.newPassword2" type="password" show-password autocomplete="new-password" :placeholder="$t('page.auth.confirmNewPasswordPlaceholder')" />
+        </ElFormItem>
+        <ElButton type="primary" :loading="pwdSaving" @click="changePassword">{{ $t('page.auth.changePassword') }}</ElButton>
+      </ElForm>
+    </ElCard>
+
+    <ElCard shadow="never">
+      <template #header>{{ $t('page.auth.mfaTitle') }}</template>
+      <ElAlert v-if="!mfaAvailable" type="info" :closable="false" show-icon :title="$t('page.auth.mfaUnavailable')" />
+      <template v-else>
+        <ElAlert
+          v-if="mfaEnabled"
+          type="success"
+          :closable="false"
+          show-icon
+          :title="$t('page.auth.mfaEnabled')"
+          :description="$t('page.auth.mfaEnabledHint')"
+        />
+        <ElAlert
+          v-else
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="$t('page.auth.mfaDisabled')"
+          :description="$t('page.auth.mfaDisabledHint')"
+        />
+
+        <div class="mt-12px flex gap-8px">
+          <ElButton v-if="!mfaEnabled" type="primary" :loading="mfaBusy" @click="setupMfa">
+            {{ $t('page.auth.enableMfa') }}
+          </ElButton>
+          <ElButton v-else type="danger" plain @click="disableVisible = true">{{ $t('page.auth.disableMfa') }}</ElButton>
+        </div>
+
+        <div v-if="mfaSetup" class="mfa-setup mt-16px">
+          <h4 class="mb-8px font-600">{{ $t('page.auth.setupMfa') }}</h4>
+          <img :src="mfaSetup.qrCodeUri" :alt="$t('page.auth.mfaTitle')" class="mfa-qr" />
+          <ElAlert type="info" :closable="false" show-icon :title="$t('page.auth.scanHint')" :description="mfaSetup.secret" />
+          <div class="mt-12px flex gap-8px">
+            <ElInput v-model="mfaCode" maxlength="6" :placeholder="$t('page.auth.mfaCodePlaceholder')" />
+            <ElButton type="primary" :loading="mfaBusy" @click="activateMfa">{{ $t('page.auth.activateMfa') }}</ElButton>
+          </div>
+        </div>
+
+        <ElAlert
+          v-if="backupCodes"
+          type="warning"
+          :closable="false"
+          show-icon
+          :title="$t('page.auth.backupCodes')"
+          class="mt-16px"
+        >
+          <p>{{ $t('page.auth.backupHint') }}</p>
+          <pre class="backup-codes">{{ backupCodes.join('\n') }}</pre>
+          <ElButton size="small" @click="backupCodes = null">{{ $t('page.auth.savedBackup') }}</ElButton>
+        </ElAlert>
+      </template>
+    </ElCard>
+
+    <ElCard shadow="never">
+      <template #header>{{ $t('page.auth.closeAccount') }}</template>
+      <ElAlert type="warning" :closable="false" show-icon :title="$t('page.auth.closeAccountWarning')" :description="$t('page.auth.closeAccountDesc')" />
+      <ElButton class="mt-16px" type="danger" @click="closeVisible = true">{{ $t('page.auth.closeAccount') }}</ElButton>
+    </ElCard>
+
+    <ElDialog v-model="disableVisible" :title="$t('page.auth.disableMfa')" width="420px">
+      <p class="pb-8px">{{ $t('page.auth.disableMfaHint') }}</p>
+      <ElInput v-model="disableCode" maxlength="6" :placeholder="$t('page.auth.mfaCodePlaceholder')" />
+      <template #footer>
+        <ElButton @click="disableVisible = false">{{ $t('common.cancel') }}</ElButton>
+        <ElButton type="danger" :loading="mfaBusy" @click="disableMfa">{{ $t('page.auth.disableMfa') }}</ElButton>
+      </template>
+    </ElDialog>
+
+    <ElDialog v-model="closeVisible" :title="$t('page.auth.closeAccount')" width="440px">
+      <p>{{ $t('page.auth.closeAccountConfirm') }}</p>
+      <template #footer>
+        <ElButton @click="closeVisible = false">{{ $t('common.cancel') }}</ElButton>
+        <ElButton type="danger" :loading="closeBusy" @click="closeAccount">{{ $t('page.auth.closeAccount') }}</ElButton>
+      </template>
+    </ElDialog>
+  </div>
+</template>
+
+<style scoped>
+.security-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+
+.security-page :deep(.el-card) {
+  border-radius: 8px;
+}
+
+.mfa-qr {
+  display: block;
+  width: 160px;
+  height: 160px;
+  margin: 8px auto;
+}
+
+.backup-codes {
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  font-family: ui-monospace, monospace;
+}
+</style>

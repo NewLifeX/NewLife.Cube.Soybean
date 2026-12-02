@@ -1,15 +1,24 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import type { TableInstance } from 'element-plus';
 import { usePageLogic } from '@newlifex/cube/pinia';
 import { resolveColumnAlign, resolveColumnWidth } from '@newlifex/cube';
-import type { FieldMapping } from '@newlifex/cube';
+import type { FieldMapping, ToolbarItem } from '@newlifex/cube';
 import { EXPORT_FORMATS, resolveUrl } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
+import { findFieldKey, getFieldValue, keepFieldKey } from '@/shared/field-lookup';
 import { useAuthStore } from '@/store/modules/auth';
 import { resolveIconName } from '@/utils/icon';
-import { findFieldKey, getFieldValue, keepFieldKey } from '@/shared/field-lookup';
+import {
+  mergeColumnPrefs,
+  moveColumn,
+  parseColumnPrefs,
+  serializeColumnPrefs,
+  setColumnVisible
+} from '@/shared/column-prefs';
+import { resolvePageUrl } from '@/shared/query';
 import {
   buildSearchControl,
   buildTreeRows,
@@ -21,6 +30,7 @@ import {
 } from '../shared';
 import DynamicSearchBar from './search-bar.vue';
 import EntityFormDialog from './entity-form-dialog.vue';
+import EntityChartDialog from './entity-chart-dialog.vue';
 
 defineOptions({ name: 'EntityList' });
 
@@ -29,9 +39,27 @@ interface Props {
   type: string;
   /** 页面标题 */
   title?: string;
+  /** 嵌入模式（用户详情关联列表）：隐藏新增/导入/批量操作与标题 */
+  embedded?: boolean;
+  /** 固定查询条件（与搜索条件合并） */
+  baseQuery?: Record<string, unknown>;
+  /** 初始排序（缺省按 setting.orderByKey 使用主键降序） */
+  defaultSort?: { sort?: string; desc?: boolean };
 }
 
-const props = defineProps<Props>();
+const props = withDefaults(defineProps<Props>(), {
+  title: '',
+  embedded: false,
+  baseQuery: () => ({}),
+  defaultSort: undefined
+});
+
+const emit = defineEmits<{
+  loaded: [total: number];
+}>();
+
+const route = useRoute();
+const router = useRouter();
 
 const authStore = useAuthStore();
 
@@ -62,9 +90,25 @@ const {
 /** 整页只读（如审计日志）：后端没有写入端点，只保留查看 */
 const readOnly = computed(() => page.pageSetting.value?.isReadOnly === true);
 
+/** 页面能力开关（/meta setting）：工具栏、勾选列、删除二次确认、双击进入编辑 */
+const showToolbar = computed(() => page.pageSetting.value?.enableToolbar !== false);
+const allowSelect = computed(
+  () => page.pageSetting.value?.enableSelect !== false && canDelete.value && !readOnly.value && !props.embedded
+);
+const confirmBeforeDelete = computed(() => page.pageSetting.value?.doubleDelete !== false);
+const enableRowDoubleClick = computed(() => page.pageSetting.value?.enableTableDoubleClick !== false);
+const showFooter = computed(() => page.pageSetting.value?.enableFooter !== false);
+
 const errorMessage = ref('');
-const searchParams = ref<Record<string, unknown>>({});
+const searchParams = ref<Record<string, unknown>>({ ...props.baseQuery });
 const sortParams = ref<Record<string, unknown>>({});
+
+/** 表头排序箭头（首次主键降序时同步显示） */
+const tableDefaultSort = computed<{ prop: string; order: 'ascending' | 'descending' } | undefined>(() => {
+  const sort = String(sortParams.value.sort || '');
+  if (!sort) return undefined;
+  return { prop: sort, order: sortParams.value.desc === false ? 'ascending' : 'descending' };
+});
 
 const controls = computed(() => searchFields.value.map(item => buildSearchControl(item.field)));
 
@@ -96,25 +140,20 @@ function storageKey() {
   return `${import.meta.env.VITE_STORAGE_PREFIX || ''}listColumns:${props.type}`;
 }
 
-const columnVisible = ref<Record<string, boolean>>(readColumnVisible());
+const columnPrefs = ref(parseColumnPrefs(readColumnRaw()));
 
-function readColumnVisible(): Record<string, boolean> {
+function readColumnRaw(): string | null {
   try {
-    const raw = localStorage.getItem(storageKey());
-    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    return localStorage.getItem(storageKey());
   } catch {
-    return {};
+    return null;
   }
 }
 
-function isColumnVisible(field: FieldMapping) {
-  const stored = columnVisible.value[field.field.name];
-  if (stored !== undefined) return stored;
-  return field.field.visible !== false;
-}
+const mergedFields = computed(() => mergeColumnPrefs(columnSettingFields.value, columnPrefs.value));
 
 const visibleFields = computed(() => {
-  const fields = listFields.value.filter(isColumnVisible);
+  const fields = mergedFields.value.filter(field => field.visible);
   if (!treeDisplay.value) return fields;
 
   // API 列表不返回节点名虚字段，改用名称列作为树列并置于首列承载展开箭头
@@ -124,11 +163,24 @@ const visibleFields = computed(() => {
   return rest;
 });
 
+function toggleColumn(field: FieldMapping, visible: boolean) {
+  columnPrefs.value = setColumnVisible(columnPrefs.value, field.field.name, visible);
+}
+
+function shiftColumn(field: FieldMapping, delta: number) {
+  columnPrefs.value = moveColumn(
+    columnPrefs.value,
+    mergedFields.value.map(item => item.field.name),
+    field.field.name,
+    delta
+  );
+}
+
 watch(
-  columnVisible,
+  columnPrefs,
   value => {
     try {
-      localStorage.setItem(storageKey(), JSON.stringify(value));
+      localStorage.setItem(storageKey(), serializeColumnPrefs(value));
     } catch {
       // 忽略存储失败（隐私模式等）
     }
@@ -137,7 +189,7 @@ watch(
 );
 
 function resetColumnSetting() {
-  columnVisible.value = {};
+  columnPrefs.value = { order: [], hidden: [] };
 }
 
 /* ---------------- 表格 ---------------- */
@@ -176,6 +228,12 @@ function drillParentId(href: string) {
 
 /** 点击下钻链接不跳转，直接在当前列表按父级编号过滤 */
 function handleCellLinkClick(event: MouseEvent, field: FieldMapping, row: Record<string, unknown>) {
+  if ((field.field.dataAction || '').toLowerCase() === 'action') {
+    event.preventDefault();
+    void runCellAction(field, row);
+    return;
+  }
+
   const href = cellLink(field, row);
   const [path] = href.split('?');
   // 只拦截指向本实体的链接，其余（如外链）保持默认跳转
@@ -186,6 +244,17 @@ function handleCellLinkClick(event: MouseEvent, field: FieldMapping, row: Record
   searchParams.value = { ...searchParams.value, parentId: id };
   page.setPagination(1);
   loadData();
+}
+
+/** 行内动作链接（如 CronJob 的立即执行）：请求后刷新列表 */
+async function runCellAction(field: FieldMapping, row: Record<string, unknown>) {
+  try {
+    await cubeApi.page.postAction(props.type, field.field.name, { id: rowKey(row) });
+    ElMessage.success($t('common.updateSuccess'));
+    await loadData();
+  } catch {
+    ElMessage.error($t('page.list.toolbarFailed'));
+  }
 }
 
 /** 图片列的图片地址；非图片字段或值不像图片地址时返回空串，退回文本渲染 */
@@ -216,6 +285,10 @@ const CENTER_COLUMNS = new Set([
 
 /** 表头统一居中；数值列右对齐便于比较大小，其余（名称/用户/种类/类别等）统一居中 */
 function columnAlign(field: FieldMapping) {
+  const textAlign = field.field.textAlign;
+  if (typeof textAlign === 'string' && ['left', 'center', 'right'].includes(textAlign)) return textAlign;
+  if (typeof textAlign === 'number') return (['left', 'center', 'right'] as const)[textAlign] ?? 'center';
+
   if (CENTER_COLUMNS.has(field.field.name.toLowerCase())) return 'center';
   const typeName = (field.field.typeName || '').toLowerCase();
   const timeLike = ['date', 'datetime', 'datetimeoffset', 'time', 'timespan'].includes(typeName);
@@ -242,9 +315,28 @@ const statText = computed(() => {
 async function loadData() {
   errorMessage.value = '';
   try {
-    await page.loadData({ ...searchParams.value, ...sortParams.value });
+    await page.loadData({ ...props.baseQuery, ...searchParams.value, ...sortParams.value });
+    emit('loaded', pagination.totalCount);
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : String(error);
+  }
+}
+
+/** 首次排序是否已应用：主键降序只在进入页面时发送一次，用户改排序后不再覆盖 */
+const initialSortApplied = ref(false);
+
+/** 应用初始排序：显式 defaultSort 优先，其次 setting.orderByKey 使用主键降序 */
+function applyInitialSort() {
+  if (initialSortApplied.value) return;
+  initialSortApplied.value = true;
+
+  if (props.defaultSort?.sort) {
+    sortParams.value = { sort: props.defaultSort.sort, desc: props.defaultSort.desc !== false };
+    return;
+  }
+  if (page.pageSetting.value?.orderByKey) {
+    // 只发 sort 会被后端解释为升序，必须同时带 desc=true
+    sortParams.value = { sort: page.pkField.value, desc: true };
   }
 }
 
@@ -254,20 +346,11 @@ async function reload() {
     await page.loadFields();
     // 后端树形列表一次取全量，分页会裁掉父节点导致树不完整；前端树形展示保留分页
     if (backendTree.value) page.setPagination(1, 1000);
-    syncColumnVisible();
+    applyInitialSort();
     await loadData();
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : String(error);
   }
-}
-
-/** 首次加载时按字段元数据补齐列显示状态（visible=false 默认隐藏） */
-function syncColumnVisible() {
-  listFields.value.forEach(field => {
-    if (columnVisible.value[field.field.name] === undefined) {
-      columnVisible.value[field.field.name] = field.field.visible !== false;
-    }
-  });
 }
 
 function handleSearch(params: Record<string, unknown>) {
@@ -277,7 +360,7 @@ function handleSearch(params: Record<string, unknown>) {
 }
 
 function handleReset() {
-  searchParams.value = {};
+  searchParams.value = { ...props.baseQuery };
   page.setPagination(1);
   loadData();
 }
@@ -297,6 +380,16 @@ function handlePageSizeChange(pageSize: number) {
   page.setPagination(1, pageSize);
   loadData();
 }
+
+watch(
+  () => props.baseQuery,
+  value => {
+    searchParams.value = { ...value };
+    page.setPagination(1);
+    loadData();
+  },
+  { deep: true }
+);
 
 /* ---------------- 布尔开关 / 图标 ---------------- */
 
@@ -445,10 +538,12 @@ async function handleFormSubmit(data: Record<string, unknown>) {
 }
 
 async function handleDelete(row: Record<string, unknown>) {
-  try {
-    await ElMessageBox.confirm($t('common.confirmDelete'), $t('common.warning'), { type: 'warning' });
-  } catch {
-    return;
+  if (confirmBeforeDelete.value) {
+    try {
+      await ElMessageBox.confirm($t('common.confirmDelete'), $t('common.warning'), { type: 'warning' });
+    } catch {
+      return;
+    }
   }
   try {
     await page.remove(rowKey(row));
@@ -458,6 +553,13 @@ async function handleDelete(row: Record<string, unknown>) {
   } catch (error) {
     ElMessage.error(errorText(error));
   }
+}
+
+/** 双击行进入编辑（只读页面进入查看） */
+function handleRowDoubleClick(row: Record<string, unknown>) {
+  if (!enableRowDoubleClick.value) return;
+  if (canEdit.value && !readOnly.value) void openEdit(row);
+  else void openView(row);
 }
 
 async function handleBatchDelete() {
@@ -481,8 +583,31 @@ async function handleBatchDelete() {
   }
 }
 
-function handleExport(format: string) {
-  window.open(page.getExportUrl(format), '_blank');
+const EXPORT_EXTENSIONS: Record<string, string> = {
+  Excel: 'xlsx',
+  Csv: 'csv',
+  Json: 'json',
+  Xml: 'xml',
+  Zip: 'zip'
+};
+
+/** 导出：带 Authorization 请求 blob，再触发浏览器下载（window.open 不会带令牌头） */
+async function handleExport(format: string) {
+  try {
+    const url = page.getExportUrl(format);
+    const res = await cubeApi.client.get<Blob>(url, { responseType: 'blob' });
+    const blob = res.data instanceof Blob ? res.data : new Blob([res.data as unknown as BlobPart]);
+    const objectUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = `${entity.value?.name || props.type.split('/').pop() || 'export'}.${EXPORT_EXTENSIONS[format] || 'dat'}`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(objectUrl);
+  } catch {
+    ElMessage.error($t('page.list.exportFailed'));
+  }
 }
 
 /* ---------------- 高级：导入 ---------------- */
@@ -513,6 +638,164 @@ async function handleImportChange(event: Event) {
   }
 }
 
+/* ---------------- 行内跳转（用户详情） ---------------- */
+
+const isUserType = computed(() => props.type.toLowerCase() === '/admin/user');
+
+/** 用户列表的昵称/名称/头像单元格可点击进入详情 */
+const USER_LINK_FIELDS = new Set(['displayname', 'name', 'nickname', 'avatar']);
+
+function isUserLinkField(field: FieldMapping) {
+  return isUserType.value && USER_LINK_FIELDS.has(field.field.name.toLowerCase());
+}
+
+function userDetailPath(row: Record<string, unknown>) {
+  const id = rowKey(row);
+  const from = encodeURIComponent(route.fullPath);
+  return `/Admin/User/Detail/${encodeURIComponent(id)}?from=${from}`;
+}
+
+function openUserDetail(row: Record<string, unknown>) {
+  router.push(userDetailPath(row));
+}
+
+/* ---------------- 图表 ---------------- */
+
+const chartVisible = ref(false);
+const chartLoading = ref(false);
+const chartList = ref<unknown[]>([]);
+
+async function openChart() {
+  chartVisible.value = true;
+  chartLoading.value = true;
+  try {
+    chartList.value = (await page.loadChart()) ?? [];
+  } catch {
+    chartList.value = [];
+    ElMessage.error($t('page.list.chartFailed'));
+  } finally {
+    chartLoading.value = false;
+  }
+}
+
+/* ---------------- 工具栏自定义按钮 ---------------- */
+
+const toolbar = computed<ToolbarItem[]>(() => page.toolbar.value ?? []);
+const formPreset = computed(() => page.preset.value as unknown as import('@/shared/form-preset').FormPreset | null);
+const toolbarUpload = ref<HTMLInputElement | null>(null);
+const pendingToolbar = ref<ToolbarItem | null>(null);
+
+function toolbarQuery(item: ToolbarItem) {
+  const params: Record<string, unknown> = { ...props.baseQuery, ...searchParams.value };
+  if (item.include?.includes('keys') && selectedKeys.value.length) params.keys = selectedKeys.value.join(',');
+  return params;
+}
+
+function toolbarTarget(item: ToolbarItem) {
+  if (!item.url) return '';
+  const url = resolvePageUrl(item.url, {}, toolbarQuery(item));
+  if (!item.appendQuery) return url;
+  const query = new URLSearchParams();
+  Object.entries(toolbarQuery(item)).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === '') return;
+    query.set(key, String(value));
+  });
+  const text = query.toString();
+  return text ? `${url}${url.includes('?') ? '&' : '?'}${text}` : url;
+}
+
+async function handleToolbar(item: ToolbarItem) {
+  if (item.requiresSelection && !selectedKeys.value.length) {
+    ElMessage.warning($t('page.list.selected', { count: 0 }));
+    return;
+  }
+
+  if (item.confirm) {
+    try {
+      await ElMessageBox.confirm(item.confirm, $t('common.warning'), { type: 'warning' });
+    } catch {
+      return;
+    }
+  }
+
+  if (item.kind === 'link') {
+    const url = toolbarTarget(item);
+    if (!url) return;
+    if (item.target === '_blank') window.open(url, '_blank');
+    else window.location.href = url;
+    return;
+  }
+
+  if (item.kind === 'upload') {
+    pendingToolbar.value = item;
+    toolbarUpload.value?.click();
+    return;
+  }
+
+  if (item.kind === 'request') {
+    await runToolbarRequest(item);
+    return;
+  }
+
+  // custom 渲染器未注册时降级提示，不误发请求
+  ElMessage.warning($t('page.list.toolbarFailed'));
+}
+
+async function runToolbarRequest(item: ToolbarItem, formData?: FormData) {
+  if (!item.action) return;
+  const method = (item.method || 'GET').toUpperCase();
+  const params = toolbarQuery(item);
+  try {
+    const res =
+      method === 'POST'
+        ? formData
+          ? await cubeApi.client.post<Record<string, unknown>>(`${props.type}/${item.action}`, formData)
+          : await cubeApi.client.post<Record<string, unknown>>(`${props.type}/${item.action}`, params)
+        : await cubeApi.client.get<Record<string, unknown>>(`${props.type}/${item.action}`, { params });
+    const body = (getFieldValue(res, 'data') ?? {}) as Record<string, unknown>;
+    const message = String(getFieldValue(body, 'message') ?? getFieldValue(body, 'msg') ?? '');
+    const code = getFieldValue(body, 'code');
+    if (message) {
+      if (code === undefined || code === 0 || code === 200) ElMessage.success(message);
+      else ElMessage.error(message);
+    }
+    const url = getFieldValue(body, 'url');
+    if (url) {
+      window.open(String(url), '_blank');
+      return;
+    }
+    if (getFieldValue(body, 'refresh') || getFieldValue(body, 'time') || message) await loadData();
+  } catch {
+    ElMessage.error($t('page.list.toolbarFailed'));
+  }
+}
+
+async function handleToolbarUpload(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  const item = pendingToolbar.value;
+  pendingToolbar.value = null;
+  if (!file || !item) return;
+
+  const formData = new FormData();
+  formData.append('file', file);
+  await runToolbarRequest(item, formData);
+}
+
+/* ---------------- 树节点排序 ---------------- */
+
+async function moveTreeRow(row: Record<string, unknown>, delta: number) {
+  const id = rowKey(row);
+  const action = delta < 0 ? 'Up' : 'Down';
+  try {
+    await cubeApi.page.postAction(props.type, action, { id });
+    await loadData();
+  } catch {
+    ElMessage.warning($t('page.list.treeSortUnsupported'));
+  }
+}
+
 onMounted(reload);
 </script>
 
@@ -526,12 +809,12 @@ onMounted(reload);
             {{ $t('page.list.readOnly') }}
           </ElTag>
         </div>
-        <div class="flex-y-center gap-8px">
+        <div v-if="showToolbar" class="flex-y-center flex-wrap justify-end gap-8px">
           <ElButton :loading="loading" @click="reload">
             <SvgIcon icon="mdi:refresh" class="mr-4px text-icon" />
             {{ $t('common.refresh') }}
           </ElButton>
-          <ElPopover placement="bottom-end" trigger="click" :width="220">
+          <ElPopover placement="bottom-end" trigger="click" :width="260">
             <template #reference>
               <ElButton>
                 <SvgIcon icon="mdi:table-column" class="mr-4px text-icon" />
@@ -539,25 +822,50 @@ onMounted(reload);
               </ElButton>
             </template>
             <div class="max-h-360px overflow-auto">
-              <ElCheckbox
-                v-for="field in columnSettingFields"
+              <div
+                v-for="(field, index) in mergedFields"
                 :key="field.field.name"
-                v-model="columnVisible[field.field.name]"
-                class="w-full"
+                class="column-setting-row"
               >
-                {{ columnLabel(field) }}
-              </ElCheckbox>
+                <ElCheckbox
+                  :model-value="field.visible"
+                  class="flex-1"
+                  @change="value => toggleColumn(field, Boolean(value))"
+                >
+                  {{ columnLabel(field) }}
+                </ElCheckbox>
+                <ElButton link :disabled="index === 0" @click="shiftColumn(field, -1)">
+                  <SvgIcon icon="mdi:arrow-up" />
+                </ElButton>
+                <ElButton link :disabled="index === mergedFields.length - 1" @click="shiftColumn(field, 1)">
+                  <SvgIcon icon="mdi:arrow-down" />
+                </ElButton>
+              </div>
             </div>
             <div class="mt-8px text-right">
-              <ElButton size="small" text @click="resetColumnSetting">{{ $t('common.reset') }}</ElButton>
+              <ElButton size="small" text @click="resetColumnSetting">{{ $t('page.list.columnReset') }}</ElButton>
             </div>
           </ElPopover>
-          <ElButton v-if="!readOnly" type="primary" :disabled="!canAdd" @click="openAdd">
+          <ElButton @click="openChart">
+            <SvgIcon icon="mdi:chart-bar" class="mr-4px text-icon" />
+            {{ $t('page.list.chart') }}
+          </ElButton>
+          <ElButton
+            v-for="item in toolbar"
+            :key="item.name"
+            :type="(item.type as any) || 'default'"
+            :disabled="item.requiresSelection && !selectedKeys.length"
+            @click="handleToolbar(item)"
+          >
+            <SvgIcon v-if="item.icon" :icon="resolveIconName(item.icon)" class="mr-4px text-icon" />
+            {{ item.displayName || item.name }}
+          </ElButton>
+          <ElButton v-if="!readOnly && !embedded" type="primary" :disabled="!canAdd" @click="openAdd">
             <SvgIcon icon="mdi:plus" class="mr-4px text-icon" />
             {{ $t('common.add') }}
           </ElButton>
           <ElButton
-            v-if="!readOnly"
+            v-if="!readOnly && !embedded"
             type="danger"
             plain
             :disabled="!canDelete || !selectedKeys.length"
@@ -566,7 +874,7 @@ onMounted(reload);
             {{ $t('common.batchDelete') }}
             <span v-if="selectedKeys.length">({{ selectedKeys.length }})</span>
           </ElButton>
-          <ElDropdown trigger="click" :disabled="!canExport && !canImport" @command="handleAdvancedCommand">
+          <ElDropdown v-if="!embedded" trigger="click" :disabled="!canExport && !canImport" @command="handleAdvancedCommand">
             <ElButton>
               {{ $t('page.list.advanced') }}
               <SvgIcon icon="mdi:chevron-down" class="ml-4px text-icon" />
@@ -594,6 +902,7 @@ onMounted(reload);
             accept=".xls,.xlsx,.csv"
             @change="handleImportChange"
           />
+          <input ref="toolbarUpload" type="file" class="hidden" @change="handleToolbarUpload" />
         </div>
       </div>
     </template>
@@ -621,6 +930,7 @@ onMounted(reload);
         :row-key="rowKey"
         :tree-props="{ children: 'children' }"
         :default-expand-all="expandAll"
+        :default-sort="tableDefaultSort"
         height="100%"
         scrollbar-always-on
         stripe
@@ -628,8 +938,9 @@ onMounted(reload);
         class="entity-list__table"
         @sort-change="handleSortChange"
         @selection-change="handleSelectionChange"
+        @row-dblclick="handleRowDoubleClick"
       >
-        <ElTableColumn v-if="canDelete && !readOnly" type="selection" width="46" />
+        <ElTableColumn v-if="allowSelect" type="selection" width="46" />
         <ElTableColumn
           v-for="field in visibleFields"
           :key="field.field.name"
@@ -641,8 +952,15 @@ onMounted(reload);
           header-align="center"
           :fixed="field.field.fixed"
           :sortable="canSort(field) ? 'custom' : false"
+          :class-name="field.field.class"
           show-overflow-tooltip
         >
+          <template #header>
+            <ElTooltip v-if="field.field.headerTitle" :content="field.field.headerTitle" placement="top">
+              <span>{{ columnLabel(field) }}</span>
+            </ElTooltip>
+            <span v-else>{{ columnLabel(field) }}</span>
+          </template>
           <template #default="{ row }">
             <ElSwitch
               v-if="isBooleanField(field)"
@@ -662,8 +980,10 @@ onMounted(reload);
               v-else-if="cellImageSrc(field, row)"
               :src="cellImageSrc(field, row)"
               class="entity-list__image"
+              :class="{ 'entity-list__image--link': isUserLinkField(field) }"
               alt=""
               draggable="false"
+              @click="isUserLinkField(field) && openUserDetail(row)"
             />
             <ElLink
               v-else-if="cellLink(field, row)"
@@ -674,17 +994,27 @@ onMounted(reload);
             >
               {{ cellText(field, row) || (field.field.url ? columnLabel(field) : '-') }}
             </ElLink>
+            <ElLink
+              v-else-if="isUserLinkField(field)"
+              type="primary"
+              @click.prevent="openUserDetail(row)"
+            >
+              {{ formatCell(field.field, row) }}
+            </ElLink>
             <span v-else>{{ formatCell(field.field, row) }}</span>
           </template>
         </ElTableColumn>
         <ElTableColumn
           :label="$t('common.operate')"
-          :width="readOnly ? 80 : 150"
+          :width="readOnly ? 80 : 190"
           align="center"
           header-align="center"
           fixed="right"
         >
           <template #default="{ row }">
+            <ElButton v-if="isUserType" link type="primary" @click="openUserDetail(row)">
+              {{ $t('page.list.detail') }}
+            </ElButton>
             <ElButton link type="primary" @click="openView(row)">{{ $t('common.view') }}</ElButton>
             <ElButton v-if="canEdit && !readOnly" link type="primary" @click="openEdit(row)">
               {{ $t('common.edit') }}
@@ -692,6 +1022,10 @@ onMounted(reload);
             <ElButton v-if="canDelete && !readOnly" link type="danger" @click="handleDelete(row)">
               {{ $t('common.delete') }}
             </ElButton>
+            <template v-if="treeDisplay">
+              <ElButton link type="primary" @click="moveTreeRow(row, -1)">{{ $t('page.list.treeUp') }}</ElButton>
+              <ElButton link type="primary" @click="moveTreeRow(row, 1)">{{ $t('page.list.treeDown') }}</ElButton>
+            </template>
           </template>
         </ElTableColumn>
         <template #empty>
@@ -699,7 +1033,7 @@ onMounted(reload);
         </template>
       </ElTable>
 
-      <div v-if="!backendTree" class="entity-list__footer">
+      <div v-if="!backendTree && showFooter" class="entity-list__footer">
         <span class="stat-text truncate">{{ statText }}</span>
         <ElPagination
           background
@@ -725,8 +1059,11 @@ onMounted(reload);
       :pk-field="pkField"
       :api-type="type"
       :tree-data="treeDisplay ? tableData : undefined"
+      :preset="formPreset"
       @submit="handleFormSubmit"
     />
+
+    <EntityChartDialog v-model="chartVisible" v-model:charts="chartList" :title="$t('page.list.chartTitle', { name: title || entity?.displayName || type })" />
   </ElCard>
 </template>
 
@@ -799,6 +1136,17 @@ onMounted(reload);
 .stat-text {
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+
+.column-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+}
+
+.entity-list__image--link {
+  cursor: pointer;
 }
 
 /* 图标列：居中显示 20px 图标 */

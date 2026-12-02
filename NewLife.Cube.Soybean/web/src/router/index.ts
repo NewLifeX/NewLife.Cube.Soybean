@@ -1,6 +1,7 @@
 import type { App } from 'vue';
 import {
   type RouterHistory,
+  type RouteRecordRaw,
   createMemoryHistory,
   createRouter,
   createWebHashHistory,
@@ -11,15 +12,82 @@ import { createRouterGuard } from './guard';
 
 const { VITE_ROUTER_HISTORY_MODE = 'history', VITE_BASE_URL } = import.meta.env;
 
+/** 布局懒加载：避免与 router/elegant/imports 形成静态循环依赖（会导致 layouts 注册表为空） */
+const BaseLayout = () => import('@/layouts/base-layout/index.vue');
+
 const historyCreatorMap: Record<Env.RouterHistoryMode, (base?: string) => RouterHistory> = {
   hash: createWebHashHistory,
   history: createWebHistory,
   memory: createMemoryHistory
 };
 
+/** 非菜单路由：账号激活、个人中心、安全中心、用户详情 */
+const extraRoutes: RouteRecordRaw[] = [
+  {
+    name: 'activate',
+    path: '/activate',
+    component: () => import('@/views/_builtin/auth/activate.vue'),
+    meta: { title: 'activate', constant: true, hideInMenu: true }
+  },
+  {
+    name: 'profile',
+    path: '/profile',
+    component: BaseLayout,
+    children: [
+      {
+        name: 'profile_index',
+        path: '',
+        component: () => import('@/views/profile/index.vue'),
+        meta: { title: 'profile', icon: 'mdi:account-outline', hideInMenu: true }
+      }
+    ]
+  },
+  {
+    name: 'profile-security',
+    path: '/profile/security',
+    component: BaseLayout,
+    children: [
+      {
+        name: 'profile_security',
+        path: '',
+        component: () => import('@/views/profile/security.vue'),
+        meta: { title: 'security', icon: 'mdi:shield-account-outline', hideInMenu: true }
+      }
+    ]
+  },
+  {
+    name: 'cube-form-page',
+    path: '/:area/:controller/:action(Add|Edit|Detail|New)',
+    component: BaseLayout,
+    children: [
+      {
+        name: 'cube_form_page',
+        path: '',
+        component: () => import('@/views/dynamic/index.vue'),
+        props: route => ({ menuPath: route.path }),
+        meta: { title: 'formPage', icon: 'mdi:form-select', hideInMenu: true }
+      }
+    ]
+  },
+  {
+    name: 'admin-user-detail',
+    path: '/Admin/User/Detail/:id',
+    component: BaseLayout,
+    children: [
+      {
+        name: 'admin_user_detail',
+        path: '',
+        component: () => import('@/views/user/detail.vue'),
+        props: true,
+        meta: { title: 'userDetail', icon: 'mdi:account-details-outline', hideInMenu: true }
+      }
+    ]
+  }
+];
+
 export const router = createRouter({
   history: historyCreatorMap[VITE_ROUTER_HISTORY_MODE](VITE_BASE_URL),
-  routes: createBuiltinVueRoutes()
+  routes: [...createBuiltinVueRoutes(), ...extraRoutes]
 });
 
 /** Setup Vue Router */
