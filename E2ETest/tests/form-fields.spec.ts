@@ -30,8 +30,8 @@ test('新增表单按字段元数据渲染多种控件', async ({ page }) => {
   // 枚举/值集：下拉框
   await expect(form.locator('.el-form-item').filter({ hasText: '种类' }).locator('.el-select').first()).toBeAttached();
 
-  // 图片：预览 + 地址输入
-  await expect(form.locator('.image-field').first()).toBeAttached();
+  // 图片：上传控件 + 预览
+  await expect(form.locator('.file-uploader').first()).toBeAttached();
 
   await dialog.locator('.el-dialog__footer .el-button').first().click();
   await expect(dialog).toBeHidden({ timeout: 10_000 });
