@@ -1,0 +1,15 @@
+{
+  "name": "newlife-cube-soybean-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "NewLife.Cube.Soybean Playwright E2E tests",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed",
+    "test:e2e:report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.62.1"
+  }
+}

@@ -1,0 +1,58 @@
+import { expect, type Page } from '@playwright/test';
+
+/** 字段类型全覆盖实体：字段少、必填项明确，适合走完整 CRUD */
+export const entityPath = '/api/Test/TestField';
+
+/** 后端 JSON 大小写随序列化配置变化，按不区分大小写取值 */
+export function fieldValue(row: Record<string, unknown>, name: string) {
+  const key = Object.keys(row).find(item => item.toLowerCase() === name.toLowerCase());
+
+  return key ? row[key] : undefined;
+}
+
+export async function getTestFieldRows(page: Page, keyword?: string) {
+  const query = new URLSearchParams({ pageIndex: '1', pageSize: '50' });
+  if (keyword) query.set('q', keyword);
+
+  const url = `${entityPath}?${query}`;
+  const response = await page.request.get(url);
+  expect(response.ok(), `GET ${url} -> HTTP ${response.status()}`).toBeTruthy();
+
+  const body = await response.json();
+  expect(body.code, `GET ${url} 业务码`).toBe(0);
+
+  return (body.data ?? []) as Record<string, unknown>[];
+}
+
+/** 按 ShortText 精确轮询：实体缓存可能滞后，不能用「查到任意一行」判定成功 */
+export async function waitForRow(page: Page, name: string) {
+  for (let i = 0; i < 40; i++) {
+    const rows = await getTestFieldRows(page, name);
+    const hit = rows.find(row => String(fieldValue(row, 'ShortText') ?? '') === name);
+    if (hit) return hit;
+    await page.waitForTimeout(250);
+  }
+
+  return undefined;
+}
+
+/** 测试数据自建自清：按前缀删除本次用例创建的记录 */
+export async function deleteTestFields(page: Page, name: string) {
+  const rows = await getTestFieldRows(page, name);
+  for (const row of rows) {
+    const id = fieldValue(row, 'Id');
+    if (id !== undefined && id !== null && id !== '') await page.request.delete(`${entityPath}/${id}`);
+  }
+}
+
+/** 列表页首个关键字搜索框（占位文案随语言变化，不写死） */
+export function keywordInput(page: Page) {
+  return page.locator('.dynamic-search input:not([type="hidden"]):visible').first();
+}
+
+export async function searchKeyword(page: Page, keyword: string) {
+  const input = keywordInput(page);
+  await expect(input).toBeVisible({ timeout: 20_000 });
+  await input.fill(keyword);
+  await input.press('Enter');
+}
