@@ -7,7 +7,7 @@
     <Description>魔方Soybean前端皮肤包，基于Vue3 + Soybean Admin + Element Plus，提供开箱即用的管理后台前端。支持动态菜单、字段元数据驱动的列表和表单、CRUD操作等功能。引用NuGet包即可获得完整前端，无需前端开发。</Description>
     <Company>新生命开发团队</Company>
     <Copyright>©2002-2026 NewLife</Copyright>
-    <VersionPrefix>1.0</VersionPrefix>
+    <VersionPrefix>1.1</VersionPrefix>
     <VersionSuffix>$([System.DateTime]::UtcNow.ToString(`yyyy.MMdd`))</VersionSuffix>
     <Version>$(VersionPrefix).$(VersionSuffix)</Version>
     <FileVersion>$(Version)</FileVersion>
@@ -31,8 +31,8 @@
     <PackageIcon>leaf.png</PackageIcon>
     <RepositoryUrl>https://github.com/NewLifeX/NewLife.Cube.Soybean</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageTags>新生命团队;X组件;NewLife;$(AssemblyName);Vue;Soybean;ElementPlus</PackageTags>
-    <PackageReleaseNotes>初始独立版本：从 NewLife.Cube 拆分为独立皮肤仓库，默认引用 NewLife.Cube NuGet 与 @newlifex/cube npm 包，前端产物嵌入 DLL。</PackageReleaseNotes>
+    <PackageTags>新生命团队;X组件;NewLife;$(AssemblyName);Vue;Vue3;Soybean;ElementPlus;管理后台;AI</PackageTags>
+    <PackageReleaseNotes>完善认证与个人中心：短信/邮箱验证码登录、MFA、注册、激活、找回密码、个人资料与安全中心；补齐列表能力：列设置、图表、自定义工具栏、导入导出、树形排序与用户详情；表单支持全量 ItemType 控件、预设默认值、条件必填、虚拟字段与整页表单路由；新增拼音菜单搜索、通知铃铛、站点品牌同步与 AI 助手；修复布局懒加载循环依赖导致路由失败、新增弹窗默认只读页签、导出不带令牌等问题；补充 26 项单元测试与 46 例 Playwright E2E 测试</PackageReleaseNotes>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
@@ -58,7 +58,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(GITHUB_ACTIONS)' == 'true'">
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.403">
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.100">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
