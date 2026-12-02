@@ -27,8 +27,8 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(vue@3.5.31(typescript@5.9.3))
       '@newlifex/cube':
-        specifier: 0.1.0-beta.20261127022436
-        version: 0.1.0-beta.20261127022436(pinia@3.0.4(typescript@5.9.3)(vue@3.5.31(typescript@5.9.3)))(vue@3.5.31(typescript@5.9.3))(zustand@5.1.0)
+        specifier: 0.2.0
+        version: 0.2.0(pinia@3.0.4(typescript@5.9.3)(vue@3.5.31(typescript@5.9.3)))(vue@3.5.31(typescript@5.9.3))(zustand@5.1.0)
       '@sa/alova':
         specifier: workspace:*
         version: link:packages/alova
@@ -1144,8 +1144,8 @@ packages:
   '@napi-rs/wasm-runtime@1.1.0':
     resolution: {integrity: sha512-Fq6DJW+Bb5jaWE69/qOE0D1TUN9+6uWhCeZpdnSBk14pjLcCWR7Q8n49PTSPHazM37JqrsdpEthXy2xn6jWWiA==}
 
-  '@newlifex/cube@0.1.0-beta.20261127022436':
-    resolution: {integrity: sha512-bn/qdNCISICLosRqgLRhqbDvHN4LyXW6o05D0lbee2eVbG1TytBhPWy74TCSZgHo5MEiMj0Xd0kSltJMD/QHpA==}
+  '@newlifex/cube@0.2.0':
+    resolution: {integrity: sha512-5TPNP7EN6dYBa3Z9rbBwRX+MLeN4GINBE5rqWbhMyycrDDsuR1TutMc4tIRCxALicJxzG4ZgWYXweqPCiGUEQg==}
     peerDependencies:
       pinia: '>=2.0.0'
       vue: '>=3.0.0'
@@ -6503,7 +6503,7 @@ snapshots:
       '@tybys/wasm-util': 0.10.1
     optional: true
 
-  '@newlifex/cube@0.1.0-beta.20261127022436(pinia@3.0.4(typescript@5.9.3)(vue@3.5.31(typescript@5.9.3)))(vue@3.5.31(typescript@5.9.3))(zustand@5.1.0)':
+  '@newlifex/cube@0.2.0(pinia@3.0.4(typescript@5.9.3)(vue@3.5.31(typescript@5.9.3)))(vue@3.5.31(typescript@5.9.3))(zustand@5.1.0)':
     dependencies:
       axios: 1.20.0
       qs: 6.16.1
