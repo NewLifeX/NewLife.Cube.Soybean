@@ -1,16 +1,12 @@
 import dayjs from 'dayjs';
 import type { DataField } from '@newlifex/cube';
 import type { FieldMapping } from '@newlifex/cube';
-import { resolveUrl, toCamelCase } from '@newlifex/cube';
+import { resolveUrl } from '@newlifex/cube';
+import { getFieldValue } from '@/shared/field-lookup';
 
-/** 行数据取值：元数据为 PascalCase，后端 JSON 为 camelCase，双向兼容 */
+/** 行数据取值：先精确匹配字段，找不到再忽略大小写匹配（服务端可能调整返回字段大小写） */
 export function getRowValue(row: Record<string, unknown>, name: string) {
-  if (name in row) return row[name];
-  const camel = toCamelCase(name);
-  if (camel in row) return row[camel];
-  const lower = name.toLowerCase();
-  const key = Object.keys(row).find(k => k.toLowerCase() === lower);
-  return key ? row[key] : undefined;
+  return getFieldValue(row, name);
 }
 
 function isDateField(field: DataField) {
