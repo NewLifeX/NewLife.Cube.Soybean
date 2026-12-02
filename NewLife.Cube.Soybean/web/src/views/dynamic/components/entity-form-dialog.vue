@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus';
 import type { FieldMapping } from '@newlifex/cube';
 import { isBlankValue } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { useAuthStore } from '@/store/modules/auth';
+import { registerAiFillTarget } from '@/shared/ai-fill';
 import { groupFieldsByCategory } from '@/shared/field-groups';
 import { getFieldValue } from '@/shared/field-lookup';
 import {
@@ -648,18 +649,38 @@ function close() {
   emit('update:modelValue', false);
 }
 
+/** AI 填表注册的注销函数：弹窗关闭时注销，避免 fill_form 填到隐藏表单 */
+let unregisterAiFill: (() => void) | null = null;
+
 watch(
   () => props.modelValue,
   visible => {
+    unregisterAiFill?.();
+    unregisterAiFill = null;
     if (!visible) return;
     buildModel();
     // 默认选中第一个包含可编辑字段的页签（修复新增弹窗落在只读编号页签）
     activeTab.value = String(firstEditableGroupIndex(formTabs.value));
     loadLovOptions();
     loadDepartments();
+
+    // 查看模式不接收 AI 填表；只填充表单中真实存在的字段，忽略未知键
+    if (!isView.value) {
+      unregisterAiFill = registerAiFillTarget(values => {
+        for (const [key, value] of Object.entries(values)) {
+          const item = props.fields.find(field => field.field.name === key);
+          if (item) model.value[key] = normalizeForControl(item, value);
+        }
+      });
+    }
   },
   { immediate: true }
 );
+
+onUnmounted(() => {
+  unregisterAiFill?.();
+  unregisterAiFill = null;
+});
 </script>
 
 <template>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { FieldMapping, PageMeta } from '@newlifex/cube';
 import { resolveWidgets } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { useSiteStore } from '@/store/modules/site';
+import { registerAiFillTarget } from '@/shared/ai-fill';
 import { groupFieldsByCategory } from '@/shared/field-groups';
 import { getFieldValue } from '@/shared/field-lookup';
 import { $t } from '@/locales';
@@ -158,6 +159,27 @@ async function save() {
 }
 
 onMounted(load);
+
+/** AI 填表注册的注销函数：配置页卸载或加载失败时注销 */
+let unregisterAiFill: (() => void) | null = null;
+
+watch(loaded, value => {
+  unregisterAiFill?.();
+  unregisterAiFill = null;
+  if (!value) return;
+
+  unregisterAiFill = registerAiFillTarget(values => {
+    for (const [key, raw] of Object.entries(values)) {
+      const item = fields.value.find(field => field.field.name === key);
+      if (item) model.value[key] = normalizeForControl(item, raw);
+    }
+  });
+});
+
+onUnmounted(() => {
+  unregisterAiFill?.();
+  unregisterAiFill = null;
+});
 </script>
 
 <template>

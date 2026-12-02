@@ -387,8 +387,17 @@ const local: App.I18n.Schema = {
       fillForm: 'Help me fill this form',
       diagnose: 'Run a system diagnosis',
       tool: 'Tool call',
+      toolRunning: 'Calling',
+      toolDone: 'done',
+      toolFailed: 'failed',
       browserTool: 'Running browser action…',
-      failed: 'AI request failed'
+      prefilled: 'AI prefilled {total} fields ({names}); please review and save',
+      fillUnavailable: 'AI generated form values, but no form is open',
+      interrupted: ' (interrupted)',
+      restore: 'Restore',
+      close: 'Close',
+      failed: 'AI request failed',
+      enableHint: 'Make sure the AI service is enabled (turn on AISwitch in system settings)'
     },
     userDetail: {
       title: 'User detail',

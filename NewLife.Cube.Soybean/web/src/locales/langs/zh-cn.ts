@@ -386,8 +386,17 @@ const local: App.I18n.Schema = {
       fillForm: '帮我填写当前表单',
       diagnose: '做一次系统诊断',
       tool: '工具调用',
+      toolRunning: '正在调用',
+      toolDone: '完成',
+      toolFailed: '失败',
       browserTool: '正在执行浏览器操作…',
-      failed: 'AI 请求失败'
+      prefilled: 'AI 已预填 {total} 个字段（{names}），请检查后保存',
+      fillUnavailable: 'AI 已生成表单值，但当前没有可填写的表单',
+      interrupted: '（已中断）',
+      restore: '还原',
+      close: '关闭',
+      failed: 'AI 请求失败',
+      enableHint: '请确认 AI 服务已启用（系统设置中开启 AISwitch）'
     },
     userDetail: {
       title: '用户详情',

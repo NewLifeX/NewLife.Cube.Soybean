@@ -78,6 +78,7 @@
     "element-plus": "^2.13.6",
     "jsbarcode": "3.12.3",
     "json5": "2.2.3",
+    "marked": "18.4.0",
     "nprogress": "0.2.0",
     "pinia": "3.0.4",
     "pinyin-pro": "3.28.0",

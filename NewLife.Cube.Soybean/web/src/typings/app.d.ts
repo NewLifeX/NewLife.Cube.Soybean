@@ -623,8 +623,17 @@ declare namespace App {
           fillForm: string;
           diagnose: string;
           tool: string;
+          toolRunning: string;
+          toolDone: string;
+          toolFailed: string;
           browserTool: string;
+          prefilled: string;
+          fillUnavailable: string;
+          interrupted: string;
+          restore: string;
+          close: string;
           failed: string;
+          enableHint: string;
         };
         userDetail: {
           title: string;

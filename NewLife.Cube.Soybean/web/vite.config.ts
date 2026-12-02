@@ -8,7 +8,18 @@ import { getBuildTime } from './build/config';
 const DEV_BACKEND = 'http://localhost:7116';
 
 /** 需要转发到后端的服务接口前缀（实体接口统一走 /api） */
-const SERVICE_PREFIXES = ['/Auth', '/Sso', '/Mfa', '/OAuth', '/Cube/MenuTree', '/Cube/Site', '/Cube/Setting', '/Cube/Avatar'];
+const SERVICE_PREFIXES = [
+  '/Auth',
+  '/Sso',
+  '/Mfa',
+  '/OAuth',
+  '/Ai',
+  '/Cube/MenuTree',
+  '/Cube/Site',
+  '/Cube/Setting',
+  '/Cube/GetAiConfig',
+  '/Cube/Avatar'
+];
 
 export default defineConfig(configEnv => {
   const viteEnv = loadEnv(configEnv.mode, process.cwd()) as unknown as Env.ImportMeta;

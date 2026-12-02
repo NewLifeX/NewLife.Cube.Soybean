@@ -20,6 +20,12 @@ services.AddControllers();
 
 services.AddCube();
 
+// 本地演示默认开启 AI 助手（仅进程内生效、不写库），便于体验悬浮球与流式对话，同时供 E2E 验证真实配置链路
+if (builder.Environment.IsDevelopment())
+{
+    CubeSetting.Current.AISwitch = true;
+}
+
 
 ////注册短信服务（默认使用Cube的阿里云）
 //services.AddSmsVerifyCode();
