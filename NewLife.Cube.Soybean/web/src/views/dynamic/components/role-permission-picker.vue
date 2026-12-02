@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { parsePermissionString } from '@newlifex/cube';
+import { cubeApi } from '@/api/cube';
+import { useAuthStore } from '@/store/modules/auth';
 import {
   collectRolePermissionColumns,
   flattenRolePermissionTree,
@@ -11,9 +13,8 @@ import {
   toggleMenuPermissionFlag
 } from '@/shared/role-permission';
 import type { RolePermissionNode, RolePermissionRow } from '@/shared/role-permission';
-import { cubeApi } from '@/api/cube';
+import { getFieldValue } from '@/shared/field-lookup';
 import { $t } from '@/locales';
-import { useAuthStore } from '@/store/modules/auth';
 
 defineOptions({ name: 'RolePermissionPicker' });
 
@@ -78,7 +79,7 @@ function toggleFlag(row: RolePermissionRow, value: number, granted: boolean) {
 }
 
 async function load() {
-  const roleId = props.roleId > 0 ? props.roleId : Number(authStore.cubeInfo.roleId) || 0;
+  const roleId = props.roleId > 0 ? props.roleId : Number(getFieldValue(authStore.cubeInfo, 'roleId')) || 0;
   if (!roleId) {
     error.value = $t('page.form.permissionLoadFailed');
     return;
@@ -90,7 +91,8 @@ async function load() {
     const res = await cubeApi.page.getAction<{ tree?: RolePermissionNode[] }>(props.apiType, 'PermissionTree', {
       roleId
     });
-    rows.value = flattenRolePermissionTree(res?.data?.tree);
+    const tree = getFieldValue(getFieldValue(res, 'data') ?? res, 'tree');
+    rows.value = flattenRolePermissionTree(Array.isArray(tree) ? (tree as RolePermissionNode[]) : null);
   } catch {
     error.value = $t('page.form.permissionLoadFailed');
   } finally {
@@ -127,7 +129,10 @@ onMounted(load);
               <span class="truncate">{{ row.displayName }}</span>
               <span class="role-permission__code">{{ row.name }}</span>
             </div>
-            <div class="role-permission__cell role-permission__center" :class="{ 'role-permission__cell--alt': index % 2 === 1 }">
+            <div
+              class="role-permission__cell role-permission__center"
+              :class="{ 'role-permission__cell--alt': index % 2 === 1 }"
+            >
               <ElCheckbox
                 :model-value="rowState(row) !== 'none'"
                 :indeterminate="rowState(row) === 'some'"

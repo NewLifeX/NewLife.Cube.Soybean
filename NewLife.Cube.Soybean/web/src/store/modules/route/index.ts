@@ -5,6 +5,7 @@ import { useBoolean } from '@sa/hooks';
 import type { ElegantConstRoute, RouteKey } from '@elegant-router/types';
 import { router } from '@/router';
 import { cubeApi } from '@/api/cube';
+import { getFieldValue } from '@/shared/field-lookup';
 import { SetupStoreId } from '@/enum';
 import { createStaticRoutes } from '@/router/routes';
 import { collectRoutePaths, createCubeMenus, createCubeRoutes } from '@/router/cube-routes';
@@ -116,7 +117,8 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
   async function initCubeAuthRoute() {
     try {
       const res = await cubeApi.menu.getMenuTree();
-      const { routes } = createCubeRoutes(res.data ?? []);
+      const tree = getFieldValue(res, 'data') ?? res.data;
+      const { routes } = createCubeRoutes(Array.isArray(tree) ? tree : []);
 
       authRoutes.value = routes;
 

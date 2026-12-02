@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { cubeApi } from '@/api/cube';
+import { getFieldValue } from '@/shared/field-lookup';
 import { $t } from '@/locales';
 import PageHeader from '../components/page-header.vue';
 import LovConfigDialog from './lov-config-dialog.vue';
@@ -23,6 +24,30 @@ interface LovRow {
 }
 
 const TYPE_PATH = '/Admin/Lov';
+
+function optionalText(value: unknown) {
+  return value === null || value === undefined || value === '' ? undefined : String(value);
+}
+
+/** 归一化值集定义：服务端可能调整字段大小写 */
+function toLovRow(raw: Record<string, unknown>): LovRow {
+  const type = String(getFieldValue(raw, 'type') ?? 'ENUM').toUpperCase();
+  const source = String(getFieldValue(raw, 'source') ?? '').toUpperCase();
+
+  return {
+    id: String(getFieldValue(raw, 'id') ?? ''),
+    lovCode: String(getFieldValue(raw, 'lovCode') ?? ''),
+    name: optionalText(getFieldValue(raw, 'name')),
+    type: type === 'LIST' ? 'LIST' : 'ENUM',
+    valueField: optionalText(getFieldValue(raw, 'valueField')),
+    labelField: optionalText(getFieldValue(raw, 'labelField')),
+    source: source === 'AUTO' ? 'AUTO' : 'MANUAL',
+    enabled: getFieldValue(raw, 'enabled') !== false,
+    remark: optionalText(getFieldValue(raw, 'remark')),
+    createTime: optionalText(getFieldValue(raw, 'createTime')),
+    updateTime: optionalText(getFieldValue(raw, 'updateTime'))
+  };
+}
 
 const rows = ref<LovRow[]>([]);
 const loading = ref(false);
@@ -60,8 +85,10 @@ async function load() {
   loading.value = true;
   try {
     const res = await cubeApi.page.getList<LovRow>(TYPE_PATH, listParams.value);
-    rows.value = (res.data ?? []) as LovRow[];
-    total.value = res.page?.totalCount ?? rows.value.length;
+    const data = getFieldValue(res, 'data');
+    rows.value = Array.isArray(data) ? data.map(item => toLovRow(item as Record<string, unknown>)) : [];
+    const totalCount = getFieldValue(getFieldValue(res, 'page'), 'totalCount');
+    total.value = totalCount === undefined ? rows.value.length : Number(totalCount) || 0;
   } catch {
     rows.value = [];
     total.value = 0;
@@ -141,11 +168,11 @@ async function save() {
       ElMessage.success($t('common.updateSuccess'));
     } else {
       const res = await cubeApi.page.add(TYPE_PATH, payload);
-      const saved = ((res as { data?: { id?: string } })?.data ?? {}) as { id?: string };
+      const savedId = getFieldValue(getFieldValue(res, 'data'), 'id');
       ElMessage.success($t('common.addSuccess'));
       // 新建列表型值集后直接进入配置弹窗
       if (form.type === 'LIST') {
-        configCode.value = saved.id || `${form.type}.${code}`;
+        configCode.value = savedId ? String(savedId) : `${form.type}.${code}`;
         configVisible.value = true;
       }
     }
@@ -160,15 +187,11 @@ async function save() {
 
 async function remove(row: LovRow) {
   try {
-    await ElMessageBox.confirm(
-      $t('lovAdmin.deleteConfirm', { code: row.lovCode }),
-      $t('lovAdmin.confirmDelete'),
-      {
-        confirmButtonText: $t('common.delete'),
-        cancelButtonText: $t('common.cancel'),
-        type: 'warning'
-      }
-    );
+    await ElMessageBox.confirm($t('lovAdmin.deleteConfirm', { code: row.lovCode }), $t('lovAdmin.confirmDelete'), {
+      confirmButtonText: $t('common.delete'),
+      cancelButtonText: $t('common.cancel'),
+      type: 'warning'
+    });
   } catch {
     return;
   }

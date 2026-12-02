@@ -13,6 +13,7 @@ import { ElCascader } from 'element-plus';
 import type { CascaderProps } from 'element-plus';
 import type { AreaNode } from '@/shared/area-types';
 import { cubeApi } from '@/api/cube';
+import { getFieldValue } from '@/shared/field-lookup';
 
 defineOptions({ name: 'AreaSelect' });
 
@@ -48,6 +49,29 @@ const selected = ref<number[]>([]);
 const options = ref<AreaOption[]>([]);
 let syncToken = 0;
 
+/** 归一化地区节点：服务端可能调整字段大小写 */
+function toAreaNode(raw: Record<string, unknown>): AreaNode {
+  const id = Number(getFieldValue(raw, 'id'));
+  const parentId = Number(getFieldValue(raw, 'parentId'));
+  const level = Number(getFieldValue(raw, 'level'));
+  const fullName = getFieldValue(raw, 'fullName');
+  const bigArea = getFieldValue(raw, 'bigArea');
+
+  return {
+    id: Number.isFinite(id) ? id : 0,
+    name: String(getFieldValue(raw, 'name') ?? ''),
+    fullName: typeof fullName === 'string' ? fullName : undefined,
+    parentId: Number.isFinite(parentId) ? parentId : undefined,
+    level: Number.isFinite(level) ? level : undefined,
+    bigArea: typeof bigArea === 'string' ? bigArea : undefined
+  };
+}
+
+function readAreaNodes(payload: unknown): AreaNode[] {
+  const data = getFieldValue(payload, 'data');
+  return Array.isArray(data) ? data.map(item => toAreaNode(item as Record<string, unknown>)) : [];
+}
+
 /** 后端已下发层级时直接使用，否则按行政区划代码推断 */
 function levelOf(node: AreaNode) {
   if (node.level && node.level > 0) return node.level;
@@ -68,7 +92,7 @@ function toOption(node: AreaNode): AreaOption {
 async function fetchChilds(parentId: number): Promise<AreaOption[]> {
   const res = await cubeApi.area.getChildren(parentId);
 
-  return ((res.data ?? []) as AreaNode[]).map(toOption);
+  return readAreaNodes(res).map(toOption);
 }
 
 const cascaderProps: CascaderProps = {
@@ -115,7 +139,7 @@ async function syncPath(value: unknown) {
     const res = await cubeApi.area.getPath(id);
     if (token !== syncToken) return;
 
-    const chain = ((res.data ?? []) as AreaNode[]).slice().sort((a, b) => levelOf(a) - levelOf(b));
+    const chain = readAreaNodes(res).sort((a, b) => levelOf(a) - levelOf(b));
     if (!chain.length) {
       selected.value = [id];
       return;

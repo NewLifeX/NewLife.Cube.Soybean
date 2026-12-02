@@ -2,6 +2,7 @@
 import { reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { cubeApi } from '@/api/cube';
+import { getFieldValue } from '@/shared/field-lookup';
 import { $t } from '@/locales';
 
 defineOptions({ name: 'LovConfigDialog' });
@@ -99,6 +100,86 @@ const emptyListConfig = (): ListConfig => ({
   proxyRequest: false
 });
 
+const textOf = (value: unknown) => (value === null || value === undefined ? '' : String(value));
+const optionalText = (value: unknown) =>
+  value === null || value === undefined || value === '' ? undefined : String(value);
+const numberValue = (value: unknown, fallback = 0) => {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+};
+const boolValue = (value: unknown, fallback = false) => {
+  if (value === undefined || value === null) return fallback;
+  return value === true || value === 'true' || value === 1 || value === '1';
+};
+
+/** 归一化枚举项：服务端可能调整字段大小写 */
+function toEnumItem(raw: Record<string, unknown>): EnumItem {
+  const id = getFieldValue(raw, 'id');
+  return {
+    id: typeof id === 'number' || typeof id === 'string' ? id : 0,
+    lovDefId: textOf(getFieldValue(raw, 'lovDefId')),
+    value: textOf(getFieldValue(raw, 'value')),
+    label: textOf(getFieldValue(raw, 'label')),
+    sort: numberValue(getFieldValue(raw, 'sort')),
+    enabled: boolValue(getFieldValue(raw, 'enabled'), true),
+    extra: optionalText(getFieldValue(raw, 'extra')) ?? null
+  };
+}
+
+/** 归一化列表型值集配置 */
+function toListConfig(raw: unknown): ListConfig {
+  const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const fallback = emptyListConfig();
+  const id = getFieldValue(source, 'id');
+  return {
+    id: typeof id === 'number' || typeof id === 'string' ? id : 0,
+    lovDefId: textOf(getFieldValue(source, 'lovDefId')),
+    requestUrl: textOf(getFieldValue(source, 'requestUrl')),
+    method: textOf(getFieldValue(source, 'method')) || fallback.method,
+    pageable: boolValue(getFieldValue(source, 'pageable')),
+    pageNumField: textOf(getFieldValue(source, 'pageNumField')) || fallback.pageNumField,
+    pageSizeField: textOf(getFieldValue(source, 'pageSizeField')) || fallback.pageSizeField,
+    dataPath: textOf(getFieldValue(source, 'dataPath')) || fallback.dataPath,
+    totalPath: textOf(getFieldValue(source, 'totalPath')) || fallback.totalPath,
+    fixedParams: textOf(getFieldValue(source, 'fixedParams')),
+    proxyRequest: boolValue(getFieldValue(source, 'proxyRequest'))
+  };
+}
+
+/** 归一化查询字段 */
+function toSearchField(raw: Record<string, unknown>): SearchField {
+  const id = getFieldValue(raw, 'id');
+  return {
+    id: typeof id === 'number' || typeof id === 'string' ? id : 0,
+    lovDefId: textOf(getFieldValue(raw, 'lovDefId')),
+    field: textOf(getFieldValue(raw, 'field')),
+    title: optionalText(getFieldValue(raw, 'title')),
+    componentType: textOf(getFieldValue(raw, 'componentType')) || 'input',
+    paramType: textOf(getFieldValue(raw, 'paramType')) || 'BODY',
+    required: boolValue(getFieldValue(raw, 'required')),
+    defaultValue: optionalText(getFieldValue(raw, 'defaultValue')),
+    sort: numberValue(getFieldValue(raw, 'sort')),
+    refLovCode: optionalText(getFieldValue(raw, 'refLovCode'))
+  };
+}
+
+/** 归一化表格列 */
+function toTableColumn(raw: Record<string, unknown>): TableColumn {
+  const id = getFieldValue(raw, 'id');
+  return {
+    id: typeof id === 'number' || typeof id === 'string' ? id : 0,
+    lovDefId: textOf(getFieldValue(raw, 'lovDefId')),
+    field: textOf(getFieldValue(raw, 'field')),
+    title: optionalText(getFieldValue(raw, 'title')),
+    width: numberValue(getFieldValue(raw, 'width'), 120),
+    align: textOf(getFieldValue(raw, 'align')) || 'left',
+    sortable: boolValue(getFieldValue(raw, 'sortable')),
+    refLovCode: optionalText(getFieldValue(raw, 'refLovCode')),
+    formatType: optionalText(getFieldValue(raw, 'formatType')),
+    sort: numberValue(getFieldValue(raw, 'sort'))
+  };
+}
+
 const form = ref<LovConfigForm>({
   id: '',
   lovCode: '',
@@ -120,7 +201,7 @@ const isSameAppUrl = ref(false);
 watch(
   () => form.value.listConfig?.requestUrl,
   url => {
-    isSameAppUrl.value = !!url && url.startsWith('/');
+    isSameAppUrl.value = typeof url === 'string' && url.startsWith('/');
     if (isSameAppUrl.value) form.value.listConfig.proxyRequest = false;
   },
   { immediate: true }
@@ -241,32 +322,36 @@ async function loadConfig() {
   try {
     // GetConfig 直接返回配置对象；部分实现会包一层 ApiResponse，两种都兼容
     const raw = await cubeApi.page.getAction<Record<string, unknown>>('Admin/Lov', 'GetConfig', { id: props.lovCode });
-    const config = ((raw as { data?: Record<string, unknown> })?.data ?? raw) as Record<string, unknown> | undefined;
-    if (!config) return;
+    const config = (getFieldValue(raw, 'data') ?? raw) as Record<string, unknown> | undefined;
+    if (!config || typeof config !== 'object') return;
 
-    if (config.type === 'LIST' && !config.listConfig) config.listConfig = emptyListConfig();
+    const type = textOf(getFieldValue(config, 'type')).toUpperCase() === 'LIST' ? 'LIST' : 'ENUM';
+    const source = textOf(getFieldValue(config, 'source')).toUpperCase() === 'AUTO' ? 'AUTO' : 'MANUAL';
+    const enumItems = getFieldValue(config, 'enumItems');
+    const searchFields = getFieldValue(config, 'searchFields');
+    const tableColumns = getFieldValue(config, 'tableColumns');
 
     form.value = {
-      id: String(config.id ?? props.lovCode),
-      lovCode: String(config.lovCode ?? ''),
-      name: String(config.name ?? ''),
-      type: String(config.type ?? 'ENUM'),
-      source: String(config.source ?? 'MANUAL'),
-      valueField: String(config.valueField ?? ''),
-      labelField: String(config.labelField ?? ''),
-      enabled: config.enabled !== false,
-      enumItems: Array.isArray(config.enumItems) ? (config.enumItems as EnumItem[]) : [],
-      listConfig: (config.listConfig as ListConfig) ?? emptyListConfig(),
-      searchFields: Array.isArray(config.searchFields) ? (config.searchFields as SearchField[]) : [],
-      tableColumns: Array.isArray(config.tableColumns) ? (config.tableColumns as TableColumn[]) : []
+      id: textOf(getFieldValue(config, 'id')) || props.lovCode,
+      lovCode: textOf(getFieldValue(config, 'lovCode')),
+      name: textOf(getFieldValue(config, 'name')),
+      type,
+      source,
+      valueField: textOf(getFieldValue(config, 'valueField')),
+      labelField: textOf(getFieldValue(config, 'labelField')),
+      enabled: boolValue(getFieldValue(config, 'enabled'), true),
+      enumItems: Array.isArray(enumItems) ? enumItems.map(item => toEnumItem(item as Record<string, unknown>)) : [],
+      listConfig: toListConfig(getFieldValue(config, 'listConfig')),
+      searchFields: Array.isArray(searchFields)
+        ? searchFields.map(item => toSearchField(item as Record<string, unknown>))
+        : [],
+      tableColumns: Array.isArray(tableColumns)
+        ? tableColumns.map(item => toTableColumn(item as Record<string, unknown>))
+        : []
     };
 
     activeTab.value =
-      form.value.type === 'ENUM'
-        ? 'enumItems'
-        : form.value.searchFields.length > 0
-          ? 'searchFields'
-          : 'listConfig';
+      form.value.type === 'ENUM' ? 'enumItems' : form.value.searchFields.length > 0 ? 'searchFields' : 'listConfig';
   } catch {
     ElMessage.error($t('lovConfig.loadFailed'));
   } finally {

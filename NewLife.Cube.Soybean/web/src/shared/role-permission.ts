@@ -5,6 +5,7 @@
  * 角色权限弹窗需要的树扁平化、列汇总与勾选状态计算先保留在本仓库；
  * 上游提供后可删除本文件并改回共享包。
  */
+import { getFieldValue } from './field-lookup';
 
 /** 菜单上可授予的操作权限位（Role/PermissionTree 返回的 flags 项） */
 export interface MenuPermissionFlag {
@@ -51,6 +52,13 @@ export type PermissionCheckState = 'none' | 'some' | 'all';
 const ALL_PERMISSION_FLAGS = -1;
 const ALL_PERMISSION_FLAGS_UINT = 4294967295;
 
+/** 读取权限位（服务端可能调整字段大小写） */
+function readFlag(raw: unknown): MenuPermissionFlag | null {
+  const value = getFieldValue(raw, 'value');
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return { value, name: String(getFieldValue(raw, 'name') ?? '') };
+}
+
 /** 扁平化角色权限树 */
 export function flattenRolePermissionTree(
   nodes: RolePermissionNode[] | null | undefined,
@@ -58,15 +66,21 @@ export function flattenRolePermissionTree(
 ): RolePermissionRow[] {
   const rows: RolePermissionRow[] = [];
   for (const node of nodes ?? []) {
-    if (!node || typeof node.id !== 'number') continue;
-    rows.push({
-      id: node.id,
-      name: node.name || '',
-      displayName: node.displayName || node.name || String(node.id),
-      depth,
-      flags: Array.isArray(node.flags) ? node.flags.filter(flag => Number.isFinite(flag?.value)) : [],
-    });
-    rows.push(...flattenRolePermissionTree(node.children, depth + 1));
+    if (!node || typeof node !== 'object') continue;
+    const id = getFieldValue(node, 'id');
+    if (typeof id !== 'number') continue;
+
+    const name = String(getFieldValue(node, 'name') ?? '');
+    const displayName = String(getFieldValue(node, 'displayName') ?? '') || name || String(id);
+    const rawFlags = getFieldValue(node, 'flags');
+    const flags = Array.isArray(rawFlags)
+      ? rawFlags.map(readFlag).filter((flag): flag is MenuPermissionFlag => flag !== null)
+      : [];
+
+    rows.push({ id, name, displayName, depth, flags });
+
+    const children = getFieldValue(node, 'children');
+    rows.push(...flattenRolePermissionTree(Array.isArray(children) ? (children as RolePermissionNode[]) : null, depth + 1));
   }
 
   return rows;

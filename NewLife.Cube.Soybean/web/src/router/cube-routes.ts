@@ -1,6 +1,7 @@
 import type { ElegantConstRoute } from '@elegant-router/types';
 import type { MenuItem } from '@newlifex/cube';
 import { getGlobalMenusByAuthRoutes } from '@/store/modules/route/shared';
+import { getFieldValue } from '@/shared/field-lookup';
 import { resolveIconName } from '@/utils/icon';
 
 /** 工作台固定路由（默认首页，始终排在菜单第一位） */
@@ -41,7 +42,7 @@ function toIcon(icon?: string) {
 
 /** 菜单 URL 转换为可注册的路由路径；外部链接与不可用菜单返回空串 */
 export function toRoutePath(menu: MenuItem): string {
-  const url = (menu.url || '').trim();
+  const url = String(getFieldValue(menu, 'url') ?? '').trim();
   if (!url || url.startsWith('~') || url === '#' || /^(https?:)?\/\//i.test(url)) return '';
   const path = url.split('?')[0];
   return path.startsWith('/') ? path : `/${path}`;
@@ -56,6 +57,16 @@ export function toRouteName(path: string) {
     .join('_');
 }
 
+function menuText(menu: MenuItem, name: string) {
+  const value = getFieldValue(menu, name);
+  return value === null || value === undefined ? '' : String(value);
+}
+
+function menuChildren(menu: MenuItem): MenuItem[] {
+  const children = getFieldValue(menu, 'children');
+  return Array.isArray(children) ? (children as MenuItem[]) : [];
+}
+
 function toLeafRoute(menu: MenuItem, path: string, order: number, singleLevel: boolean): ElegantConstRoute {
   return {
     name: toRouteName(path),
@@ -63,10 +74,10 @@ function toLeafRoute(menu: MenuItem, path: string, order: number, singleLevel: b
     component: singleLevel ? 'layout.base$view.dynamic' : 'view.dynamic',
     props: { menuPath: path },
     meta: {
-      title: menu.displayName || menu.name,
-      icon: toIcon(menu.icon),
+      title: menuText(menu, 'displayName') || menuText(menu, 'name'),
+      icon: toIcon(menuText(menu, 'icon')),
       order,
-      hideInMenu: !menu.visible,
+      hideInMenu: !getFieldValue(menu, 'visible'),
       cubePath: path
     } as ElegantConstRoute['meta']
   };
@@ -74,7 +85,7 @@ function toLeafRoute(menu: MenuItem, path: string, order: number, singleLevel: b
 
 /** 把任意深度的菜单树压平为两级，中间层级不生成独立页面 */
 function collectLeafMenus(menu: MenuItem): MenuItem[] {
-  const children = menu.children || [];
+  const children = menuChildren(menu);
   if (!children.length) return [menu];
   return children.flatMap(child => collectLeafMenus(child));
 }
@@ -131,10 +142,10 @@ export function createCubeRoutes(tree: MenuItem[]) {
       path,
       component: 'layout.base',
       meta: {
-        title: menu.displayName || menu.name,
-        icon: toIcon(menu.icon),
+        title: menuText(menu, 'displayName') || menuText(menu, 'name'),
+        icon: toIcon(menuText(menu, 'icon')),
         order: index + 1,
-        hideInMenu: !menu.visible
+        hideInMenu: !getFieldValue(menu, 'visible')
       } as ElegantConstRoute['meta'],
       children
     });

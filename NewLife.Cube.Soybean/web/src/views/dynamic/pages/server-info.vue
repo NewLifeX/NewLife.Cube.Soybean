@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { cubeApi } from '@/api/cube';
+import { getFieldValue } from '@/shared/field-lookup';
 import { $t } from '@/locales';
 import PageHeader from '../components/page-header.vue';
 
@@ -44,8 +45,66 @@ interface MenuNode {
 }
 
 function unwrap<T>(res: unknown): T {
-  const payload = res as { data?: T };
-  return (payload && typeof payload === 'object' && 'data' in payload ? payload.data : res) as T;
+  const data = getFieldValue(res, 'data');
+  return (data === undefined ? res : data) as T;
+}
+
+const textOf = (value: unknown) => (value === null || value === undefined ? '' : String(value));
+const boolOf = (value: unknown) => value === true || value === 1 || value === '1' || value === 'true';
+
+/** 归一化键值对：服务端可能调整字段大小写 */
+function toNameValue(raw: unknown): NameValue {
+  return { name: textOf(getFieldValue(raw, 'name')), value: getFieldValue(raw, 'value') ?? '' };
+}
+
+/** 归一化进程信息 */
+function toProcessInfo(raw: Record<string, unknown>): ProcessInfo {
+  const size = Number(getFieldValue(raw, 'size'));
+  return {
+    name: textOf(getFieldValue(raw, 'name')),
+    companyName: textOf(getFieldValue(raw, 'companyName')),
+    productName: textOf(getFieldValue(raw, 'productName')),
+    description: textOf(getFieldValue(raw, 'description')),
+    version: textOf(getFieldValue(raw, 'version')),
+    size: Number.isFinite(size) ? size : 0,
+    fileName: textOf(getFieldValue(raw, 'fileName'))
+  };
+}
+
+/** 归一化程序集信息 */
+function toAssemblyInfo(raw: Record<string, unknown>): AssemblyInfo {
+  return {
+    name: textOf(getFieldValue(raw, 'name')),
+    title: textOf(getFieldValue(raw, 'title')),
+    fileVersion: textOf(getFieldValue(raw, 'fileVersion')),
+    version: textOf(getFieldValue(raw, 'version')),
+    compileTime: textOf(getFieldValue(raw, 'compileTime')),
+    location: textOf(getFieldValue(raw, 'location'))
+  };
+}
+
+/** 归一化菜单节点 */
+function toMenuNode(raw: Record<string, unknown>): MenuNode {
+  const id = Number(getFieldValue(raw, 'id'));
+  const permissions = getFieldValue(raw, 'permissions');
+  const children = getFieldValue(raw, 'children');
+
+  return {
+    id: Number.isFinite(id) ? id : 0,
+    name: textOf(getFieldValue(raw, 'name')),
+    displayName: textOf(getFieldValue(raw, 'displayName')),
+    url: textOf(getFieldValue(raw, 'url')),
+    icon: getFieldValue(raw, 'icon') as string | null | undefined,
+    visible: boolOf(getFieldValue(raw, 'visible')),
+    newWindow: boolOf(getFieldValue(raw, 'newWindow')),
+    permissions:
+      permissions && typeof permissions === 'object'
+        ? Object.fromEntries(
+            Object.entries(permissions as Record<string, unknown>).map(([key, value]) => [key, textOf(value)])
+          )
+        : undefined,
+    children: Array.isArray(children) ? children.map(item => toMenuNode(item as Record<string, unknown>)) : null
+  };
 }
 
 const systemInfo = reactive<Record<string, unknown>>({});
@@ -89,13 +148,24 @@ const SYSTEM_LABELS = computed(() => ({
   gc: $t('serverInfo.labelGc')
 }));
 
-const systemEntries = computed(() =>
-  Object.entries(systemInfo).map(([key, value]) => ({
-    key,
-    label: (SYSTEM_LABELS.value as Record<string, string>)[key] || key,
-    value: formatValue(value)
-  }))
-);
+const systemEntries = computed(() => {
+  const labels = SYSTEM_LABELS.value as Record<string, string>;
+  const labelByLower = new Map(Object.entries(labels).map(([key, label]) => [key.toLowerCase(), label]));
+  const seen = new Set<string>();
+
+  return Object.entries(systemInfo)
+    .filter(([key]) => {
+      const lower = key.toLowerCase();
+      if (seen.has(lower)) return false;
+      seen.add(lower);
+      return true;
+    })
+    .map(([key, value]) => ({
+      key,
+      label: labelByLower.get(key.toLowerCase()) || key,
+      value: formatValue(value)
+    }));
+});
 
 function formatValue(value: unknown): string {
   if (value === null || value === undefined || value === '') return $t('serverInfo.noData');
@@ -133,12 +203,10 @@ async function loadServerVars() {
     const data = unwrap<{ server?: NameValue[]; request?: NameValue[] }>(
       await cubeApi.page.getAction('Admin/Index', 'ServerVarList')
     );
-    serverHeaders.value = Array.isArray(data?.server)
-      ? data.server.map(item => ({ name: item.name || '', value: item.value ?? '' }))
-      : [];
-    requestInfo.value = Array.isArray(data?.request)
-      ? data.request.map(item => ({ name: item.name || '', value: item.value ?? '' }))
-      : [];
+    const server = getFieldValue(data, 'server');
+    const request = getFieldValue(data, 'request');
+    serverHeaders.value = Array.isArray(server) ? server.map(toNameValue) : [];
+    requestInfo.value = Array.isArray(request) ? request.map(toNameValue) : [];
   } catch {
     serverHeaders.value = [];
     requestInfo.value = [];
@@ -151,10 +219,10 @@ async function loadProcesses() {
   loading.processes = true;
   try {
     // model 为空也要显式传参：后端 [ApiController] 对非可空参数做隐式必填校验
-    const data = unwrap<ProcessInfo[]>(
+    const data = unwrap<Record<string, unknown>[]>(
       await cubeApi.page.getAction('Admin/Index', 'ProcessList', { model: processKeyword.value })
     );
-    processes.value = Array.isArray(data) ? data : [];
+    processes.value = Array.isArray(data) ? data.map(toProcessInfo) : [];
   } catch {
     processes.value = [];
   } finally {
@@ -165,10 +233,10 @@ async function loadProcesses() {
 async function loadAssemblies() {
   loading.assemblies = true;
   try {
-    const data = unwrap<AssemblyInfo[]>(
+    const data = unwrap<Record<string, unknown>[]>(
       await cubeApi.page.getAction('Admin/Index', 'AssemblyList', { model: assemblyKeyword.value })
     );
-    assemblies.value = Array.isArray(data) ? data : [];
+    assemblies.value = Array.isArray(data) ? data.map(toAssemblyInfo) : [];
   } catch {
     assemblies.value = [];
   } finally {
@@ -179,10 +247,10 @@ async function loadAssemblies() {
 async function loadMenuTree() {
   loading.menu = true;
   try {
-    const data = unwrap<MenuNode[]>(
+    const data = unwrap<Record<string, unknown>[]>(
       await cubeApi.page.getAction('Admin/Index', 'GetMenuTree', { module: menuModule.value })
     );
-    menuTree.value = Array.isArray(data) ? data : [];
+    menuTree.value = Array.isArray(data) ? data.map(toMenuNode) : [];
   } catch {
     menuTree.value = [];
   } finally {
@@ -296,8 +364,18 @@ onMounted(refreshAll);
         <div v-loading="loading.processes" class="server-info__scroll">
           <ElTable :data="processes" size="small" stripe border max-height="360">
             <ElTableColumn prop="name" :label="$t('serverInfo.fileName')" min-width="180" show-overflow-tooltip />
-            <ElTableColumn prop="productName" :label="$t('serverInfo.productName')" min-width="150" show-overflow-tooltip />
-            <ElTableColumn prop="companyName" :label="$t('serverInfo.companyName')" min-width="120" show-overflow-tooltip />
+            <ElTableColumn
+              prop="productName"
+              :label="$t('serverInfo.productName')"
+              min-width="150"
+              show-overflow-tooltip
+            />
+            <ElTableColumn
+              prop="companyName"
+              :label="$t('serverInfo.companyName')"
+              min-width="120"
+              show-overflow-tooltip
+            />
             <ElTableColumn prop="version" :label="$t('serverInfo.version')" width="120" />
             <ElTableColumn :label="$t('serverInfo.size')" width="90" align="right">
               <template #default="{ row }">{{ formatFileSize(row.size) }}</template>
@@ -340,7 +418,12 @@ onMounted(refreshAll);
       <template #header>
         <div class="server-info__card-header">
           <span>{{ $t('serverInfo.menuTree') }}</span>
-          <ElSelect v-model="menuModule" :placeholder="$t('serverInfo.selectModule')" class="server-info__filter" @change="loadMenuTree">
+          <ElSelect
+            v-model="menuModule"
+            :placeholder="$t('serverInfo.selectModule')"
+            class="server-info__filter"
+            @change="loadMenuTree"
+          >
             <ElOption :label="$t('serverInfo.all')" value="" />
             <ElOption label="Admin" value="Admin" />
             <ElOption label="Cube" value="Cube" />

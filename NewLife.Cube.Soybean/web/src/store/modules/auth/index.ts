@@ -5,12 +5,20 @@ import { useLoading } from '@sa/hooks';
 import { cubeApi } from '@/api/cube';
 import type { CubeUserInfo } from '@/api/cube';
 import { useRouterPush } from '@/hooks/common/router';
+import { getFieldValue } from '@/shared/field-lookup';
 import { localStg } from '@/utils/storage';
 import { SetupStoreId } from '@/enum';
 import { $t } from '@/locales';
 import { useRouteStore } from '../route';
 import { useTabStore } from '../tab';
 import { clearAuthStorage, getToken } from './shared';
+
+/** 用户信息字段清单：服务端返回后按大小写不敏感复制为 canonical 键 */
+const USER_INFO_KEYS = [
+  'id','name','displayName','sex','mail','mobile','avatar','roleId','roleName','online','enable',
+  'mailVerified','mobileVerified','birthday','logins','lastLogin','lastLoginIP','registerTime','permission','remark',
+  'enableTenant','tenantId','tenantCode','tenantName','tenantMode','isSystemAdmin','tenants'
+] as const;
 
 export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   const route = useRoute();
@@ -134,10 +142,15 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
         captchaCode: options.captchaCode,
         remember: options.remember
       });
-      const loginToken = res.data;
+      const loginToken = getFieldValue(res, 'data') ?? res.data;
+      const accessToken = getFieldValue(loginToken, 'accessToken');
+      const refreshToken = getFieldValue(loginToken, 'refreshToken');
 
-      if (loginToken?.accessToken) {
-        const pass = await loginByToken(loginToken);
+      if (accessToken) {
+        const pass = await loginByToken({
+          accessToken: String(accessToken),
+          refreshToken: refreshToken === undefined || refreshToken === null ? undefined : String(refreshToken)
+        });
 
         if (pass) {
           // Check if the tab needs to be cleared
@@ -158,7 +171,10 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
         }
       } else {
         // 登录成功但无令牌：账号待激活等场景
-        window.$message?.warning(loginToken?.targets?.length ? `账号待激活：${loginToken.targets.join('、')}` : '账号待激活');
+        const targets = getFieldValue(loginToken, 'targets');
+        window.$message?.warning(
+          Array.isArray(targets) && targets.length ? `账号待激活：${targets.join('、')}` : '账号待激活'
+        );
       }
     } catch {
       // 错误提示由请求层统一处理
@@ -193,15 +209,22 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   async function getUserInfo() {
     try {
       const res = await cubeApi.user.info();
-      const info = res.data;
+      const info = (getFieldValue(res, 'data') ?? res.data) as Record<string, unknown> | undefined;
 
       if (!info) return false;
 
+      // 服务端可能调整字段大小写，先把页面会直接消费的键归一化
+      const canonical: Record<string, unknown> = { ...info };
+      for (const key of USER_INFO_KEYS) {
+        const value = getFieldValue(info, key);
+        if (value !== undefined) canonical[key] = value;
+      }
+
       // update store
-      Object.assign(cubeInfo, info);
+      Object.assign(cubeInfo, canonical as Partial<CubeUserInfo>);
       Object.assign(userInfo, {
-        userId: String(info.id ?? ''),
-        userName: info.name || info.displayName || '',
+        userId: canonical.id === undefined || canonical.id === null ? '' : String(canonical.id),
+        userName: String(canonical.name || canonical.displayName || ''),
         roles: [] as string[],
         buttons: [] as string[]
       });

@@ -9,6 +9,7 @@ import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';
 import { resolveIconName } from '@/utils/icon';
+import { findFieldKey, getFieldValue, keepFieldKey } from '@/shared/field-lookup';
 import {
   buildSearchControl,
   buildTreeRows,
@@ -340,10 +341,12 @@ async function handleBooleanChange(
       ElMessage.success($t(checked ? 'page.list.enableSuccess' : 'page.list.disableSuccess'));
     } else {
       // 后端按整实体校验必填项，需先取详情再带全字段提交；沿用详情中的键名避免大小写重复
-      const detail = (await cubeApi.page.getDetail<Record<string, unknown>>(props.type, key)).data ?? {};
+      const res = await cubeApi.page.getDetail<Record<string, unknown>>(props.type, key);
+      const detail = (getFieldValue(res, 'data') ?? {}) as Record<string, unknown>;
       const name = field.field.name;
-      const detailKey = Object.keys(detail).find(item => item.toLowerCase() === name.toLowerCase()) ?? name;
-      await cubeApi.page.update(props.type, { ...detail, [detailKey]: checked }, key);
+      const detailKey = findFieldKey(detail, name) ?? name;
+      const payload = keepFieldKey({ ...detail, [detailKey]: checked }, detailKey);
+      await cubeApi.page.update(props.type, payload, key);
       ElMessage.success($t('common.modifySuccess'));
     }
     await loadData();

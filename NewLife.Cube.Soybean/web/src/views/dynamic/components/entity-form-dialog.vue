@@ -5,6 +5,7 @@ import type { FieldMapping } from '@newlifex/cube';
 import { isBlankValue } from '@newlifex/cube';
 import { groupFieldsByCategory } from '@/shared/field-groups';
 import { cubeApi } from '@/api/cube';
+import { getFieldValue } from '@/shared/field-lookup';
 import { $t } from '@/locales';
 import { useAuthStore } from '@/store/modules/auth';
 import { buildTreeRows, formatCell, getRowValue, resolveImageSrc } from '../shared';
@@ -231,7 +232,8 @@ async function loadDepartments() {
       pageIndex: 1,
       pageSize: 1000
     });
-    departmentOptions.value = buildTreeRows(res.data ?? [], 'id').map(toDepartmentOption);
+    const rows = getFieldValue(res, 'data');
+    departmentOptions.value = buildTreeRows(Array.isArray(rows) ? rows : [], 'id').map(toDepartmentOption);
     departmentLoaded = true;
   } catch {
     // 拉取失败时保留空下拉，不阻断角色表单
@@ -379,7 +381,10 @@ async function resolveAmbiguousMapped(list: AmbiguousMapped[]) {
           q: keyword,
           [mapField]: /^-?\d+$/.test(candidate.value) ? Number(candidate.value) : candidate.value
         });
-        if ((res.data ?? []).some(row => String(getRowValue(row, props.pkField)) === String(pk))) hits.push(candidate.value);
+        const rows = getFieldValue(res, 'data');
+        if ((Array.isArray(rows) ? rows : []).some(row => String(getRowValue(row, props.pkField)) === String(pk))) {
+          hits.push(candidate.value);
+        }
       } catch {
         return;
       }
@@ -434,12 +439,12 @@ async function loadLovOptions() {
 
   try {
     const res = await cubeApi.page.lookup(codes.join(','));
-    const dict = res.data ?? {};
+    const dict = getFieldValue(res, 'data') ?? {};
     const next = { ...lovOptions.value };
-    Object.entries(dict).forEach(([code, rows]) => {
-      next[code] = (rows ?? []).map(row => {
-        const value = row.value ?? row.id ?? row.Id ?? row.key;
-        const text = row.text ?? row.name ?? row.Name ?? row.label;
+    Object.entries(dict as Record<string, unknown>).forEach(([code, rows]) => {
+      next[code] = (Array.isArray(rows) ? rows : []).map(raw => {
+        const value = getFieldValue(raw, 'value') ?? getFieldValue(raw, 'id') ?? getFieldValue(raw, 'key');
+        const text = getFieldValue(raw, 'text') ?? getFieldValue(raw, 'name') ?? getFieldValue(raw, 'label');
         return { value: String(value ?? ''), label: String(text ?? value ?? '') };
       });
     });

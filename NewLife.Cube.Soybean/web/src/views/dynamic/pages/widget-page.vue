@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { ArrowDown, ArrowUp } from '@element-plus/icons-vue';
 import { cubeApi } from '@/api/cube';
+import { getFieldValue } from '@/shared/field-lookup';
 import { $t } from '@/locales';
 import PageHeader from '../components/page-header.vue';
 
@@ -25,6 +26,27 @@ const saving = ref(false);
 const widgets = ref<WidgetItem[]>([]);
 const groupOrder = ref<string[]>([]);
 const groupItems = ref<Record<string, string[]>>({});
+
+/** 归一化部件定义：服务端可能调整字段大小写 */
+function toWidgetItem(raw: Record<string, unknown>): WidgetItem {
+  const text = (value: unknown) => (value === null || value === undefined ? undefined : String(value));
+  const number = (value: unknown) => {
+    const num = Number(value);
+    return Number.isFinite(num) ? num : 0;
+  };
+
+  return {
+    name: text(getFieldValue(raw, 'name')) ?? '',
+    title: text(getFieldValue(raw, 'title')) ?? '',
+    icon: text(getFieldValue(raw, 'icon')),
+    cols: number(getFieldValue(raw, 'cols')),
+    category: text(getFieldValue(raw, 'category')),
+    permission: text(getFieldValue(raw, 'permission')) ?? null,
+    adminOnly: Boolean(getFieldValue(raw, 'adminOnly')),
+    sort: number(getFieldValue(raw, 'sort')),
+    enable: getFieldValue(raw, 'enable') !== false
+  };
+}
 
 /**
  * 分组视图：后端 groupOrder/groupItems 用原始分组名（如 System），
@@ -103,10 +125,23 @@ async function load() {
       groupItems?: Record<string, string[]>;
     }>('/Cube/Widget');
     const body = res.data;
-    const data = body?.data ?? body;
-    widgets.value = Array.isArray(data?.widgets) ? data.widgets : [];
-    groupOrder.value = Array.isArray(data?.groupOrder) ? data.groupOrder : [];
-    groupItems.value = data?.groupItems ?? {};
+    const data = getFieldValue(body, 'data') ?? body;
+    const widgetList = getFieldValue(data, 'widgets');
+    widgets.value = Array.isArray(widgetList)
+      ? widgetList.map(item => toWidgetItem(item as Record<string, unknown>))
+      : [];
+    const order = getFieldValue(data, 'groupOrder');
+    groupOrder.value = Array.isArray(order) ? order.map(String) : [];
+    const items = getFieldValue(data, 'groupItems');
+    groupItems.value =
+      items && typeof items === 'object'
+        ? Object.fromEntries(
+            Object.entries(items as Record<string, unknown>).map(([key, value]) => [
+              key,
+              Array.isArray(value) ? value.map(String) : []
+            ])
+          )
+        : {};
   } catch {
     ElMessage.error($t('page.list.loadFailed'));
   } finally {

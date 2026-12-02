@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import type { PageMeta } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
+import { getFieldValue } from '@/shared/field-lookup';
 
 /** 设置页类型：单对象配置表单 / 列表型配置实体 */
 export type SettingsKind = 'form' | 'list';
@@ -70,13 +71,13 @@ export function loadSettingsMeta(controller: string): Promise<void> {
   const task = cubeApi.page
     .getPage(`/Admin/${controller}`)
     .then(res => {
-      const meta = res?.data;
       // 设置页的 /meta 必然是对象；字符串（HTML 错误页）说明拿到的不是页面元数据
+      const meta = (getFieldValue(res, 'data') ?? res) as PageMeta | undefined;
       if (!meta || typeof meta !== 'object') throw new Error('Invalid meta response');
 
       state.metas[controller] = meta;
-      const displayName = meta.entity?.displayName;
-      if (displayName) state.titles[controller] = displayName;
+      const displayName = getFieldValue(getFieldValue(meta, 'entity'), 'displayName');
+      if (displayName) state.titles[controller] = String(displayName);
       state.status[controller] = 'ok';
     })
     .catch(() => {

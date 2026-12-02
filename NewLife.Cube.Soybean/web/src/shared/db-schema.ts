@@ -4,6 +4,7 @@
  * 上游 `@newlifex/cube` 尚未导出数据库管理页辅助，先在本仓库保留；
  * 上游提供后可删除本文件并改回共享包。
  */
+import { getFieldValue } from './field-lookup';
 
 /** 数据库条目 */
 export interface DbItemView {
@@ -72,7 +73,7 @@ function toArray(payload: unknown): Record<string, unknown>[] {
   if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
     const direct = unwrap(payload);
     if (direct.length > 0) return direct;
-    return unwrap((payload as Record<string, unknown>).data);
+    return unwrap(getFieldValue(payload, 'data'));
   }
   return unwrap(payload);
 }
@@ -87,39 +88,40 @@ const bool = (v: unknown) => v === true || v === 'true' || v === 1;
 /** 归一化数据库列表 */
 export function normalizeDbList(payload: unknown): DbItemView[] {
   return toArray(payload).map((e) => ({
-    name: str(e.name),
-    type: str(e.type),
-    version: str(e.version),
-    driver: str(e.driver),
-    driverVersion: str(e.driverVersion),
-    entities: num(e.entities),
-    tables: num(e.tables),
-    backups: num(e.backups),
+    name: str(getFieldValue(e, 'name')),
+    type: str(getFieldValue(e, 'type')),
+    version: str(getFieldValue(e, 'version')),
+    driver: str(getFieldValue(e, 'driver')),
+    driverVersion: str(getFieldValue(e, 'driverVersion')),
+    entities: num(getFieldValue(e, 'entities')),
+    tables: num(getFieldValue(e, 'tables')),
+    backups: num(getFieldValue(e, 'backups')),
   }));
 }
 
 /** 归一化表/实体结构列表 */
 export function normalizeSchemaList(payload: unknown): DbSchemaTableView[] {
   return toArray(payload).map((e) => {
-    const columns = Array.isArray(e.columns) ? (e.columns as Record<string, unknown>[]) : [];
+    const rawColumns = getFieldValue(e, 'columns');
+    const columns = Array.isArray(rawColumns) ? (rawColumns as Record<string, unknown>[]) : [];
     return {
-      name: str(e.name),
-      tableName: str(e.tableName),
-      displayName: str(e.displayName),
-      count: num(e.count),
+      name: str(getFieldValue(e, 'name')),
+      tableName: str(getFieldValue(e, 'tableName')),
+      displayName: str(getFieldValue(e, 'displayName')),
+      count: num(getFieldValue(e, 'count')),
       columns: columns.map((c) => ({
-        name: str(c.name),
-        columnName: str(c.columnName),
-        displayName: str(c.displayName),
-        type: str(c.type),
-        length: num(c.length),
-        precision: num(c.precision),
-        scale: num(c.scale),
-        primaryKey: bool(c.primaryKey),
-        identity: bool(c.identity),
-        nullable: bool(c.nullable),
-        unique: bool(c.unique),
-        description: str(c.description),
+        name: str(getFieldValue(c, 'name')),
+        columnName: str(getFieldValue(c, 'columnName')),
+        displayName: str(getFieldValue(c, 'displayName')),
+        type: str(getFieldValue(c, 'type')),
+        length: num(getFieldValue(c, 'length')),
+        precision: num(getFieldValue(c, 'precision')),
+        scale: num(getFieldValue(c, 'scale')),
+        primaryKey: bool(getFieldValue(c, 'primaryKey')),
+        identity: bool(getFieldValue(c, 'identity')),
+        nullable: bool(getFieldValue(c, 'nullable')),
+        unique: bool(getFieldValue(c, 'unique')),
+        description: str(getFieldValue(c, 'description')),
       })),
     };
   });
@@ -127,14 +129,17 @@ export function normalizeSchemaList(payload: unknown): DbSchemaTableView[] {
 
 /** 归一化模型差异列表 */
 export function normalizeDiffList(payload: unknown): DbDiffView[] {
-  return toArray(payload).map((e) => ({
-    name: str(e.name),
-    tableName: str(e.tableName),
-    displayName: str(e.displayName),
-    hasEntityModel: bool(e.hasEntityModel),
-    extraColumns: Array.isArray(e.extraColumns) ? (e.extraColumns as unknown[]).map(str) : [],
-    xmlFragment: str(e.xmlFragment),
-  }));
+  return toArray(payload).map((e) => {
+    const rawColumns = getFieldValue(e, 'extraColumns');
+    return {
+      name: str(getFieldValue(e, 'name')),
+      tableName: str(getFieldValue(e, 'tableName')),
+      displayName: str(getFieldValue(e, 'displayName')),
+      hasEntityModel: bool(getFieldValue(e, 'hasEntityModel')),
+      extraColumns: Array.isArray(rawColumns) ? (rawColumns as unknown[]).map(str) : [],
+      xmlFragment: str(getFieldValue(e, 'xmlFragment')),
+    };
+  });
 }
 
 /** 列键标识：自增 > 主键 > 唯一索引 */

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import type { PageMeta } from '@newlifex/cube';
-import type { FieldMapping } from '@newlifex/cube';
+import type { FieldMapping, PageMeta } from '@newlifex/cube';
 import { resolveWidgets } from '@newlifex/cube';
-import { groupFieldsByCategory } from '@/shared/field-groups';
 import { cubeApi } from '@/api/cube';
-import { $t } from '@/locales';
 import { useSiteStore } from '@/store/modules/site';
+import { groupFieldsByCategory } from '@/shared/field-groups';
+import { getFieldValue } from '@/shared/field-lookup';
+import { $t } from '@/locales';
 import { getRowValue } from '../shared';
 
 defineOptions({ name: 'SettingsForm' });
@@ -53,7 +53,8 @@ function isWide(item: FieldMapping) {
 
 /** 后端枚举允许空字符串表示「自动/默认」时，空串是合法选项，不能当作未选中 */
 function hasEmptyOption(item: FieldMapping) {
-  return !!item.field.dataSource && Object.prototype.hasOwnProperty.call(item.field.dataSource, '');
+  const source = item.field.dataSource;
+  return !!source && Object.hasOwn(source, '');
 }
 
 function emptyValuesOf(item: FieldMapping) {
@@ -122,7 +123,8 @@ async function load() {
   loaded.value = false;
   try {
     const res = await cubeApi.client.get(apiPrefix.value);
-    const data = (res.data?.data ?? res.data ?? {}) as Record<string, unknown>;
+    const payload = getFieldValue(res, 'data') ?? {};
+    const data = (getFieldValue(payload, 'data') ?? payload) as Record<string, unknown>;
     const next: Record<string, unknown> = {};
     for (const item of fields.value) {
       next[item.field.name] = normalizeForControl(item, getRowValue(data, item.field.name));
