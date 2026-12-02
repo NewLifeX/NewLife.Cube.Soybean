@@ -15,6 +15,7 @@ The **Soybean skin** for the third-generation Web API front end of Cube (NewLife
 - Out of the box: reference the NuGet package, run `AddCube` + `UseCube`, and the embedded admin console is ready; no physical front-end files are required.
 - Metadata driven: lists, forms, search and detail pages are rendered from backend `meta`; adding an entity needs no front-end work.
 - Shared npm core: uses `@newlifex/cube` for API, page logic, field mapping and auth; the framework-agnostic core is shared by all Cube skins.
+- Complete third-generation feature set: password/SMS/email login, MFA, OAuth, register/activate/forgot password, profile and security center, multi-tab shell, menu search with pinyin, notifications, column preferences, charts, import/export, tree lists, full ItemType form controls, user detail with related tabs, and an AI assistant.
 - Skin switching: Cube auto-discovers referenced skin packages; switch with the `SpaSkin` setting.
 
 ## Quick Start
@@ -64,6 +65,13 @@ pnpm test:unit
 
 dotnet build 魔方Soybean.slnx -c Release
 dotnet pack NewLife.Cube.Soybean/NewLife.Cube.Soybean.csproj -c Release -o out
+```
+
+End-to-end tests (Playwright) cover authentication, profile/security, lists, forms, shell and user detail:
+
+```bash
+cd E2ETest
+npx playwright test
 ```
 
 ## Release
