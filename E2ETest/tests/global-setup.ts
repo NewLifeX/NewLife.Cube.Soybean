@@ -2,16 +2,19 @@ import { chromium, request as playwrightRequest } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fieldValue } from './helpers';
 
 const authFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.auth/admin.json');
 
-/** 从登录响应中取出访问令牌；后端 JSON 使用 snake_case，前端包兼容 camelCase */
+/** 从登录响应中取出访问令牌；字段大小写随服务端序列化配置变化 */
 function pickToken(data: Record<string, unknown> | undefined) {
   if (!data) return { accessToken: '', refreshToken: '' };
 
   return {
-    accessToken: String(data.accessToken ?? data.access_token ?? data.Token ?? ''),
-    refreshToken: String(data.refreshToken ?? data.refresh_token ?? data.RefreshToken ?? '')
+    accessToken: String(fieldValue(data, 'accessToken') ?? fieldValue(data, 'access_token') ?? fieldValue(data, 'Token') ?? ''),
+    refreshToken: String(
+      fieldValue(data, 'refreshToken') ?? fieldValue(data, 'refresh_token') ?? fieldValue(data, 'RefreshToken') ?? ''
+    )
   };
 }
 
@@ -31,9 +34,11 @@ export default async function globalSetup() {
   if (!response.ok()) throw new Error(`登录失败：HTTP ${response.status()}`);
 
   const body = await response.json();
-  if (body?.code !== 0) throw new Error(`登录失败：${body?.message ?? JSON.stringify(body)}`);
+  if (fieldValue(body, 'code') !== 0) {
+    throw new Error(`登录失败：${fieldValue(body, 'message') ?? JSON.stringify(body)}`);
+  }
 
-  const { accessToken, refreshToken } = pickToken(body.data);
+  const { accessToken, refreshToken } = pickToken(fieldValue(body, 'data') as Record<string, unknown> | undefined);
   if (!accessToken) throw new Error('登录响应缺少访问令牌');
 
   const apiState = await api.storageState();

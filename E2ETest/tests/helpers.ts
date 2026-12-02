@@ -3,9 +3,13 @@ import { expect, type Page } from '@playwright/test';
 /** 字段类型全覆盖实体：字段少、必填项明确，适合走完整 CRUD */
 export const entityPath = '/api/Test/TestField';
 
-/** 后端 JSON 大小写随序列化配置变化，按不区分大小写取值 */
+/** 后端 JSON 大小写随序列化配置变化：先精确匹配，找不到再按不区分大小写取值 */
 export function fieldValue(row: Record<string, unknown>, name: string) {
-  const key = Object.keys(row).find(item => item.toLowerCase() === name.toLowerCase());
+  if (!row || !name) return undefined;
+  if (Object.prototype.hasOwnProperty.call(row, name)) return row[name];
+
+  const lower = name.toLowerCase();
+  const key = Object.keys(row).find(item => item.toLowerCase() === lower);
 
   return key ? row[key] : undefined;
 }
@@ -19,9 +23,11 @@ export async function getTestFieldRows(page: Page, keyword?: string) {
   expect(response.ok(), `GET ${url} -> HTTP ${response.status()}`).toBeTruthy();
 
   const body = await response.json();
-  expect(body.code, `GET ${url} 业务码`).toBe(0);
+  expect(fieldValue(body, 'code'), `GET ${url} 业务码`).toBe(0);
 
-  return (body.data ?? []) as Record<string, unknown>[];
+  const data = fieldValue(body, 'data');
+
+  return (Array.isArray(data) ? data : []) as Record<string, unknown>[];
 }
 
 /** 按 ShortText 精确轮询：实体缓存可能滞后，不能用「查到任意一行」判定成功 */

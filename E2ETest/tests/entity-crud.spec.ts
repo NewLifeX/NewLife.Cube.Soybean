@@ -85,7 +85,10 @@ test.describe('字段类型实体 CRUD', () => {
           async () => {
             const rows = await page.request.get(`/api/Test/TestField?pageIndex=1&pageSize=50&q=${encodeURIComponent(renamed)}`);
             const body = await rows.json();
-            return (body.data ?? []).some((item: Record<string, unknown>) => String(fieldValue(item, 'Id')) === String(id));
+            const data = fieldValue(body, 'data');
+            return (Array.isArray(data) ? data : []).some(
+              (item: Record<string, unknown>) => String(fieldValue(item, 'Id')) === String(id)
+            );
           },
           { timeout: 20_000 }
         )
