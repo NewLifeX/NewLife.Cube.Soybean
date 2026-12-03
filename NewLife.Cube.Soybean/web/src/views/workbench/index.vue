@@ -211,7 +211,7 @@ onMounted(load);
             {{ dateText }}
           </div>
         </div>
-        <div class="flex-y-center flex-shrink-0 flex-wrap justify-end gap-8px">
+        <div class="flex-y-center flex-shrink-0 flex-wrap justify-end gap-8px lt-sm:justify-start">
           <span v-if="view.roleText" class="workbench__role">{{ view.roleText }}</span>
           <ElButton class="workbench__ghost" @click="toggleLayoutEditing">
             {{ $t(layoutEditing ? 'page.workbench.finishLayout' : 'page.workbench.editLayout') }}
@@ -438,6 +438,14 @@ onMounted(load);
   color: #fff;
 }
 
+/* 窄屏下问候语与操作按钮上下排列，避免问候语被挤压成竖排 */
+@media (max-width: 640px) {
+  .workbench__banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
 .workbench__greeting {
   font-size: 24px;
   font-weight: 600;
@@ -463,7 +471,7 @@ onMounted(load);
 .workbench__refresh {
   border-color: #fff;
   background: #fff;
-  color: var(--el-text-color-primary);
+  color: var(--el-color-primary);
 }
 
 .workbench__refresh:hover {

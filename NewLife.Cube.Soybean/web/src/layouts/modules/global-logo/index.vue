@@ -32,9 +32,18 @@ watch(
 
 <template>
   <RouterLink to="/" class="w-full flex-center nowrap-hidden">
-    <img v-if="showLogo" :src="siteStore.logo" class="size-32px object-contain" alt="logo" @error="logoBroken = true" />
-    <SystemLogo v-else class="size-32px" />
-    <h2 v-show="showTitle" class="pl-8px text-16px text-primary font-bold transition duration-300 ease-in-out">
+    <img
+      v-if="showLogo"
+      :src="siteStore.logo"
+      class="size-32px flex-shrink-0 object-contain"
+      alt="logo"
+      @error="logoBroken = true"
+    />
+    <SystemLogo v-else class="size-32px flex-shrink-0" />
+    <h2
+      v-show="showTitle"
+      class="min-w-0 flex-1 truncate pl-8px text-16px text-primary font-bold transition duration-300 ease-in-out"
+    >
       {{ siteStore.siteName }}
     </h2>
   </RouterLink>

@@ -159,6 +159,8 @@ const local: App.I18n.Schema = {
   route: {
     login: '登录',
     workbench: '工作台',
+    profile: '个人资料',
+    security: '安全中心',
     403: '无权限',
     404: '页面不存在',
     500: '服务器错误',

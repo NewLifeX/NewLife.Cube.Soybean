@@ -38,7 +38,7 @@ const extraRoutes: RouteRecordRaw[] = [
         name: 'profile_index',
         path: '',
         component: () => import('@/views/profile/index.vue'),
-        meta: { title: 'profile', icon: 'mdi:account-outline', hideInMenu: true }
+        meta: { title: 'profile', i18nKey: 'route.profile', icon: 'mdi:account-outline', hideInMenu: true }
       }
     ]
   },
@@ -51,7 +51,7 @@ const extraRoutes: RouteRecordRaw[] = [
         name: 'profile_security',
         path: '',
         component: () => import('@/views/profile/security.vue'),
-        meta: { title: 'security', icon: 'mdi:shield-account-outline', hideInMenu: true }
+        meta: { title: 'security', i18nKey: 'route.security', icon: 'mdi:shield-account-outline', hideInMenu: true }
       }
     ]
   },

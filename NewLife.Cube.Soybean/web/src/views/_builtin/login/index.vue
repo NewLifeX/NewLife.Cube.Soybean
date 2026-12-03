@@ -176,7 +176,7 @@ const backgroundStyle = computed(() => {
             @error="logoBroken = true"
           />
           <SystemLogo v-else class="size-64px lt-sm:size-48px" />
-          <h3 class="text-26px text-primary font-500 lt-sm:text-20px">{{ siteStore.siteName }}</h3>
+          <h3 class="text-balance text-26px text-primary font-500 lt-sm:text-20px">{{ siteStore.siteName }}</h3>
           <div class="i-flex-col">
             <ThemeSchemaSwitch
               :theme-schema="themeStore.themeScheme"
