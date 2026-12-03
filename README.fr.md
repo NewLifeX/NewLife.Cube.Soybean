@@ -45,7 +45,7 @@ Démarrez le backend de démonstration et le serveur Vite :
 
 ```bash
 # backend (SQLite, http://localhost:7116)
-dotnet run --project CubeDemo/SoybeanCubeDemo.csproj
+dotnet run --project UserCenter/UserCenter.csproj
 
 # frontend (http://localhost:9527)
 cd NewLife.Cube.Soybean/web
@@ -74,14 +74,45 @@ dotnet pack NewLife.Cube.Soybean/NewLife.Cube.Soybean.csproj -c Release -o out
 
 La CI construit le front-end, intègre `wwwroot` dans la DLL, puis publie `NewLife.Cube.Soybean` sur NuGet.
 
-## Dépôts associés
+## Centre utilisateurs NewLife
 
-| Dépôt | Description |
-| --- | --- |
-| [NewLife.Cube](https://github.com/NewLifeX/NewLife.Cube) | Cœur de Cube, package npm `@newlifex/cube` et spécification des thèmes. |
-| [NewLife.Cube.React](https://github.com/NewLifeX/NewLife.Cube.React) | Thème React (React 19 + Ant Design). |
-| [NewLife.Cube.ArcoVue](https://github.com/NewLifeX/NewLife.Cube.ArcoVue) | Thème Arco Design Vue. |
-| [NewLife.Cube.Soybean](https://github.com/NewLifeX/NewLife.Cube.Soybean) | Thème Soybean Admin. |
+`UserCenter/` est un centre utilisateurs déployable construit sur la génération 3. Il se concentre sur l'identité et la plateforme : utilisateurs, rôles, menus, permissions, OAuth/SSO, multi-tenant et audit de sécurité, avec un petit exemple scolaire et une vitrine de contrôles.
+
+Chaque dépôt de skin de la génération 3 contient le même projet `UserCenter` relié à son skin. Pour changer l'apparence de votre centre utilisateurs, publiez le `UserCenter` de ce dépôt ; la base de données, les permissions et les données restent identiques. Ainsi, un centre utilisateurs peut faire tourner 10 skins sans migration de données.
+
+```bash
+dotnet run --project UserCenter/UserCenter.csproj
+```
+
+Connexion par défaut : `admin/admin` ; le premier utilisateur devient administrateur.
+
+## Matrice des skins
+
+### Génération 2 (MVC) : ACE et Layui sont les choix courants
+
+| Skin | Stack | Emplacement | État |
+| --- | --- | --- | --- |
+| **ACE** (default) | Razor + Bootstrap | `NewLife.CubeNC/Views/ACE` | Maintained |
+| **Layui** | Razor + Layui | `NewLife.CubeNC/Views/layui` | Maintained |
+| AdminLTE, ElementUI, LayuiAdmin, Metronic, Metronic8, Tabler, Blazor | Razor | NewLife.Cube repository, separate NuGet packages | Frozen: compiles only, no new features |
+
+### Génération 3 (API) : Vue officiel + 10 skins indépendants
+
+| Skin | Stack | Dépôt |
+| --- | --- | --- |
+| **Vue** (official) | Vue 3 + Element Plus | `NewLife.Cube.Vue` in the NewLife.Cube repository |
+| React | React 19 + Ant Design 6 | [NewLife.Cube.React](https://github.com/NewLifeX/NewLife.Cube.React) |
+| ArcoVue | Vue 3 + Arco Design Vue | [NewLife.Cube.ArcoVue](https://github.com/NewLifeX/NewLife.Cube.ArcoVue) |
+| Soybean | Vue 3 + Soybean Admin + Element Plus | [NewLife.Cube.Soybean](https://github.com/NewLifeX/NewLife.Cube.Soybean) |
+| NaiveUI | Vue 3 + Naive UI | [NewLife.Cube.NaiveUI](https://github.com/NewLifeX/NewLife.Cube.NaiveUI) |
+| Vuetify | Vue 3 + Vuetify 3 | [NewLife.Cube.Vuetify](https://github.com/NewLifeX/NewLife.Cube.Vuetify) |
+| TDesign | Vue 3 + TDesign | [NewLife.Cube.TDesign](https://github.com/NewLifeX/NewLife.Cube.TDesign) |
+| MUI | React 19 + MUI 6 | [NewLife.Cube.MUI](https://github.com/NewLifeX/NewLife.Cube.MUI) |
+| Shadcn | React 19 + Radix UI + Tailwind CSS 4 | [NewLife.Cube.Shadcn](https://github.com/NewLifeX/NewLife.Cube.Shadcn) |
+| Angular | Angular 19 + NG-ZORRO | [NewLife.Cube.Angular](https://github.com/NewLifeX/NewLife.Cube.Angular) |
+| Svelte | SvelteKit 2 + Svelte 5 + Tailwind CSS 4 | [NewLife.Cube.Svelte](https://github.com/NewLifeX/NewLife.Cube.Svelte) |
+
+> Tous les skins de la génération 3 consomment les mêmes métadonnées backend et le paquet npm partagé `@newlifex/cube`. Référencez un paquet (ou projet) de skin et Cube le détecte ; choisissez le skin actif avec le réglage `SpaSkin`. `NewLife.Cube.Vue`, `NewLife.Cube.React`, `NewLife.Cube.ArcoVue` et `NewLife.Cube.Soybean` sont déjà sur NuGet ; les autres se compilent depuis leurs propres dépôts.
 
 ## Carte de l'écosystème
 

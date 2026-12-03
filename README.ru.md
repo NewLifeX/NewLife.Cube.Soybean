@@ -45,7 +45,7 @@ app.Run();
 
 ```bash
 # backend (SQLite, http://localhost:7116)
-dotnet run --project CubeDemo/SoybeanCubeDemo.csproj
+dotnet run --project UserCenter/UserCenter.csproj
 
 # frontend (http://localhost:9527)
 cd NewLife.Cube.Soybean/web
@@ -74,14 +74,45 @@ dotnet pack NewLife.Cube.Soybean/NewLife.Cube.Soybean.csproj -c Release -o out
 
 CI собирает фронтенд, встраивает `wwwroot` в DLL и публикует `NewLife.Cube.Soybean` в NuGet.
 
-## Связанные репозитории
+## Центр пользователей NewLife
 
-| Репозиторий | Описание |
-| --- | --- |
-| [NewLife.Cube](https://github.com/NewLifeX/NewLife.Cube) | Ядро Cube, npm-пакет `@newlifex/cube` и спецификация тем. |
-| [NewLife.Cube.React](https://github.com/NewLifeX/NewLife.Cube.React) | Тема React (React 19 + Ant Design). |
-| [NewLife.Cube.ArcoVue](https://github.com/NewLifeX/NewLife.Cube.ArcoVue) | Тема Arco Design Vue. |
-| [NewLife.Cube.Soybean](https://github.com/NewLifeX/NewLife.Cube.Soybean) | Тема Soybean Admin. |
+`UserCenter/` — развёртываемый центр пользователей на третьем поколении. Он сосредоточен на идентичности и платформе: пользователи, роли, меню, права, OAuth/SSO, мультитенантность и аудит безопасности, плюс небольшой школьный пример и витрина элементов управления.
+
+В каждом репозитории скина третьего поколения есть тот же проект `UserCenter`, подключённый к этому скину. Чтобы изменить внешний вид центра, опубликуйте `UserCenter` из нужного репозитория; база данных, права и данные не меняются. Так один центр пользователей может менять 10 скинов без миграции данных.
+
+```bash
+dotnet run --project UserCenter/UserCenter.csproj
+```
+
+Вход по умолчанию: `admin/admin`; первый пользователь становится администратором.
+
+## Матрица скинов
+
+### Поколение 2 (MVC): обычно используют ACE и Layui
+
+| Скин | Стек | Расположение | Статус |
+| --- | --- | --- | --- |
+| **ACE** (default) | Razor + Bootstrap | `NewLife.CubeNC/Views/ACE` | Maintained |
+| **Layui** | Razor + Layui | `NewLife.CubeNC/Views/layui` | Maintained |
+| AdminLTE, ElementUI, LayuiAdmin, Metronic, Metronic8, Tabler, Blazor | Razor | NewLife.Cube repository, separate NuGet packages | Frozen: compiles only, no new features |
+
+### Поколение 3 (API): официальный Vue + 10 независимых скинов
+
+| Скин | Стек | Репозиторий |
+| --- | --- | --- |
+| **Vue** (official) | Vue 3 + Element Plus | `NewLife.Cube.Vue` in the NewLife.Cube repository |
+| React | React 19 + Ant Design 6 | [NewLife.Cube.React](https://github.com/NewLifeX/NewLife.Cube.React) |
+| ArcoVue | Vue 3 + Arco Design Vue | [NewLife.Cube.ArcoVue](https://github.com/NewLifeX/NewLife.Cube.ArcoVue) |
+| Soybean | Vue 3 + Soybean Admin + Element Plus | [NewLife.Cube.Soybean](https://github.com/NewLifeX/NewLife.Cube.Soybean) |
+| NaiveUI | Vue 3 + Naive UI | [NewLife.Cube.NaiveUI](https://github.com/NewLifeX/NewLife.Cube.NaiveUI) |
+| Vuetify | Vue 3 + Vuetify 3 | [NewLife.Cube.Vuetify](https://github.com/NewLifeX/NewLife.Cube.Vuetify) |
+| TDesign | Vue 3 + TDesign | [NewLife.Cube.TDesign](https://github.com/NewLifeX/NewLife.Cube.TDesign) |
+| MUI | React 19 + MUI 6 | [NewLife.Cube.MUI](https://github.com/NewLifeX/NewLife.Cube.MUI) |
+| Shadcn | React 19 + Radix UI + Tailwind CSS 4 | [NewLife.Cube.Shadcn](https://github.com/NewLifeX/NewLife.Cube.Shadcn) |
+| Angular | Angular 19 + NG-ZORRO | [NewLife.Cube.Angular](https://github.com/NewLifeX/NewLife.Cube.Angular) |
+| Svelte | SvelteKit 2 + Svelte 5 + Tailwind CSS 4 | [NewLife.Cube.Svelte](https://github.com/NewLifeX/NewLife.Cube.Svelte) |
+
+> Все скины третьего поколения используют одни метаданные бэкенда и общий npm-пакет `@newlifex/cube`. Добавьте ссылку на пакет (или проект) скина — Cube найдёт его сам; активный скин выбирается настройкой `SpaSkin`. `NewLife.Cube.Vue`, `NewLife.Cube.React`, `NewLife.Cube.ArcoVue` и `NewLife.Cube.Soybean` уже в NuGet; остальные собираются в своих репозиториях.
 
 ## Карта экосистемы
 
