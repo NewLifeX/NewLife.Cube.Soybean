@@ -217,7 +217,7 @@ test('menu-search: 名称/路径/拼音与多关键字', () => {
         { displayName: '隐藏菜单', url: '/Admin/Hidden', visible: false }
       ]
     },
-    { displayName: '测试中心', children: [{ displayName: '字段类型测试', url: '/Test/TestField' }] }
+    { displayName: '控件演示', children: [{ displayName: '字段类型测试', url: '/Test/TestField' }] }
   ];
 
   assert.equal(flattenSearchMenus(menus).length, 4);

@@ -36,8 +36,8 @@ export default defineConfig({
   webServer: process.env.E2E_NO_WEBSERVER
     ? undefined
     : {
-        command: `dotnet SoybeanCubeDemo.dll --urls ${baseURL}`,
-        cwd: '../Bin/CubeDemo',
+        command: `dotnet SoybeanUserCenter.dll --urls ${baseURL}`,
+        cwd: '../Bin/UserCenter',
         url: baseURL,
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
