@@ -943,6 +943,14 @@ declare namespace App {
         login: {
           welcome: string;
           welcomeSub: string;
+          brand: string;
+          brandSub: string;
+          heroTitle: string;
+          heroDesc: string;
+          heroPoint1: string;
+          heroPoint2: string;
+          heroPoint3: string;
+          heroPoint4: string;
           common: {
             loginOrRegister: string;
             userNamePlaceholder: string;

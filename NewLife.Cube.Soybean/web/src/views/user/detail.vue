@@ -277,9 +277,9 @@ onMounted(load);
               {{ subtitle }}
             </p>
             <div class="flex flex-wrap items-center gap-8px pt-8px">
-              <ElTag v-if="getFieldValue(detail, 'Enable') !== false" type="success" size="small">启用</ElTag>
-              <ElTag v-else type="info" size="small">禁用</ElTag>
-              <ElTag v-if="getFieldValue(detail, 'Online')" type="success" size="small">在线</ElTag>
+              <ElTag v-if="getFieldValue(detail, 'Enable') !== false" type="success" size="small">{{ $t('manage.common.status.enable') }}</ElTag>
+              <ElTag v-else type="info" size="small">{{ $t('manage.common.status.disable') }}</ElTag>
+              <ElTag v-if="getFieldValue(detail, 'Online')" type="success" size="small">{{ $t('page.auth.online') }}</ElTag>
               <ElTag v-for="role in roles" :key="role" type="primary" effect="plain" size="small">{{ role }}</ElTag>
               <ElTag v-if="department" type="info" effect="plain" size="small">{{ department }}</ElTag>
             </div>

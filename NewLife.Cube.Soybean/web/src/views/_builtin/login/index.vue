@@ -172,17 +172,17 @@ const backgroundStyle = computed(() => {
             <img v-if="showLogo" :src="siteStore.logo" class="hero-logo" alt="" @error="logoBroken = true" />
             <SystemLogo v-else class="hero-logo" />
             <div class="hero-brand-text">
-              <strong>魔方管理平台</strong>
-              <span>NewLife Cube · Soybean 皮肤</span>
+              <strong>{{ $t('page.login.brand') }}</strong>
+              <span>{{ $t('page.login.brandSub') }}</span>
             </div>
           </div>
-          <h1 class="hero-title">一套账号，管理所有业务</h1>
-          <p class="hero-desc">统一角色、菜单与权限位三层校验；多租户隔离、全链路审计与 11 语词表随登录生效。</p>
+          <h1 class="hero-title">{{ $t('page.login.heroTitle') }}</h1>
+          <p class="hero-desc">{{ $t('page.login.heroDesc') }}</p>
           <ul class="hero-points">
-            <li><i>✓</i>角色 + 菜单 + 权限位三层校验，按钮按权限渲染</li>
-            <li><i>✓</i>多租户切换：一个账号可进入多个租户与系统管理后台</li>
-            <li><i>✓</i>列表 / 表单全部由 /meta 驱动，字段与列头随语言切换</li>
-            <li><i>✓</i>AI 助手与系统诊断，管理员可在工作台直接触发</li>
+            <li><i>✓</i>{{ $t('page.login.heroPoint1') }}</li>
+            <li><i>✓</i>{{ $t('page.login.heroPoint2') }}</li>
+            <li><i>✓</i>{{ $t('page.login.heroPoint3') }}</li>
+            <li><i>✓</i>{{ $t('page.login.heroPoint4') }}</li>
           </ul>
           <div class="hero-foot">
             <span>© 2002-{{ new Date().getFullYear() }} 新生命团队</span>
@@ -202,7 +202,7 @@ const backgroundStyle = computed(() => {
             @error="logoBroken = true"
           />
           <SystemLogo v-else class="size-64px lt-sm:size-48px" />
-          <h3 class="text-balance text-22px text-primary font-500 lt-sm:text-20px">魔方管理平台</h3>
+          <h3 class="text-balance text-22px text-primary font-500 lt-sm:text-20px">{{ $t('page.login.brand') }}</h3>
           <div class="flex-y-center gap-6px">
             <ThemeSchemaSwitch
               :theme-schema="themeStore.themeScheme"

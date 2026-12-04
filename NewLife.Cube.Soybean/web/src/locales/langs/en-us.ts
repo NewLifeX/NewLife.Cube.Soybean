@@ -704,6 +704,14 @@ const local: App.I18n.Schema = {
     login: {
       welcome: 'Welcome back',
       welcomeSub: 'Sign in with your account and password, or switch to a verification code',
+      brand: 'NewLife Cube',
+      brandSub: 'NewLife Cube · Soybean skin',
+      heroTitle: 'One account for every business',
+      heroDesc: 'Unified role, menu and permission checks with tenant isolation, a full audit trail and an 11-language glossary at sign-in.',
+      heroPoint1: 'Role + menu + permission checks, with buttons rendered by permission',
+      heroPoint2: 'One account can switch between tenants and the admin console',
+      heroPoint3: 'Lists and forms are driven by /meta; fields and headers follow the language',
+      heroPoint4: 'AI assistant and system diagnostics, launched from the workbench',
       common: {
         loginOrRegister: 'Login / Register',
         userNamePlaceholder: 'Please enter user name',

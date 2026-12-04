@@ -73,7 +73,7 @@ function handleClear() {
       <ElEmpty v-if="!filtered.length" description="未找到图标" :image-size="60" />
       <div class="icon-picker__footer">
         <span class="icon-picker__name">{{ current || '未选择图标' }}</span>
-        <ElButton size="small" text @click="handleClear">清除</ElButton>
+        <ElButton size="small" text @click="handleClear">{{ $t('common.clear') }}</ElButton>
       </div>
     </div>
     <template #reference>

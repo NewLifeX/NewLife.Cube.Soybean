@@ -60,7 +60,11 @@ export const useSiteStore = defineStore(SetupStoreId.Site, () => {
 
   let loading: Promise<void> | null = null;
 
-  const siteName = computed(() => site.value.name || $t('system.title'));
+  const siteName = computed(() => {
+    const full = site.value.name || $t('system.title');
+    // 侧栏品牌只显示产品名，皮肤标识留在登录页与标题里，避免窄侧栏截断
+    return full.replace(/（[^）]*）|\([^)]*\)/g, '').trim() || full;
+  });
   /** 后台配置的 Logo 地址，协议相对地址补全为当前协议，其余原样使用 */
   const logo = computed(() => {
     const value = site.value.logo || '';

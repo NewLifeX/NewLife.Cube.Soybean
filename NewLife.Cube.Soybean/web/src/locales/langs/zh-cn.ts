@@ -703,6 +703,14 @@ const local: App.I18n.Schema = {
     login: {
       welcome: '欢迎回来',
       welcomeSub: '请使用账号密码登录，或切换验证码登录',
+      brand: '魔方管理平台',
+      brandSub: 'NewLife Cube · Soybean 皮肤',
+      heroTitle: '一套账号，管理所有业务',
+      heroDesc: '统一角色、菜单与权限位三层校验；多租户隔离、全链路审计与 11 语词表随登录生效。',
+      heroPoint1: '角色 + 菜单 + 权限位三层校验，按钮按权限渲染',
+      heroPoint2: '多租户切换：一个账号可进入多个租户与系统管理后台',
+      heroPoint3: '列表 / 表单全部由 /meta 驱动，字段与列头随语言切换',
+      heroPoint4: 'AI 助手与系统诊断，管理员可在工作台直接触发',
       common: {
         loginOrRegister: '登录 / 注册',
         userNamePlaceholder: '请输入用户名',
