@@ -3,31 +3,31 @@ import { entityPath, fieldValue } from './helpers';
 
 test.describe('列表能力', () => {
   test('列设置隐藏列并持久化', async ({ page }) => {
-    await page.goto('/Test/TestField');
+    await page.goto('/Admin/User');
     await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('.el-table__header').getByText('长文本').first()).toBeVisible();
+    await expect(page.locator('.el-table__header').getByText('昵称').first()).toBeVisible();
 
     await page.getByRole('button', { name: '列设置' }).click();
-    const row = page.locator('.column-setting-row').filter({ hasText: '长文本' }).first();
+    const row = page.locator('.column-setting-row').filter({ hasText: '昵称' }).first();
     await row.locator('.el-checkbox').click();
     await page.keyboard.press('Escape');
 
-    await expect(page.locator('.el-table__header').getByText('长文本')).toHaveCount(0);
+    await expect(page.locator('.el-table__header').getByText('昵称')).toHaveCount(0);
 
     // 刷新后偏好仍在
     await page.reload();
     await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator('.el-table__header').getByText('长文本')).toHaveCount(0);
+    await expect(page.locator('.el-table__header').getByText('昵称')).toHaveCount(0);
 
     // 恢复默认
     await page.getByRole('button', { name: '列设置' }).click();
     await page.getByRole('button', { name: '恢复默认' }).click();
     await page.keyboard.press('Escape');
-    await expect(page.locator('.el-table__header').getByText('长文本').first()).toBeVisible();
+    await expect(page.locator('.el-table__header').getByText('昵称').first()).toBeVisible();
   });
 
   test('图表弹窗可打开', async ({ page }) => {
-    await page.goto('/Test/TestField');
+    await page.goto('/Admin/User');
     await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
 
     await page.getByRole('button', { name: '图表' }).click();
@@ -38,7 +38,7 @@ test.describe('列表能力', () => {
   });
 
   test('批量删除按钮按选中态启停并二次确认', async ({ page }) => {
-    await page.goto('/Test/TestField');
+    await page.goto('/Admin/User');
     await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
 
     const batchButton = page.getByRole('button', { name: /批量删除/ }).first();
@@ -49,8 +49,11 @@ test.describe('列表能力', () => {
       await firstCheckbox.click();
       await expect(batchButton).toBeEnabled();
       await batchButton.click();
-      await expect(page.locator('.el-message-box')).toBeVisible({ timeout: 10_000 });
-      await page.locator('.el-message-box .el-button').first().click();
+      const confirm = page.locator('.el-message-box');
+      await expect(confirm).toBeVisible({ timeout: 10_000 });
+      // 取消，不实际删除真实用户
+      await confirm.locator('.el-button').first().click();
+      await expect(confirm).toBeHidden({ timeout: 10_000 });
     }
   });
 
@@ -77,5 +80,6 @@ test.describe('列表能力', () => {
     expect(response.ok()).toBeTruthy();
     const body = await response.json();
     expect(fieldValue(body, 'code')).toBe(0);
+    expect(Array.isArray(fieldValue(body, 'data'))).toBe(true);
   });
 });

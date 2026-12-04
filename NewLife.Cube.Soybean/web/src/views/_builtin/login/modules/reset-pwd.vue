@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { cubeApi } from '@/api/cube';
 import { passwordsMatch } from '@/shared/password-policy';
 import { $t } from '@/locales';
@@ -29,6 +29,14 @@ const mobilePattern = /^1\d{10}$/;
 const accountPlaceholder = computed(() =>
   channel.value === 'mail' ? $t('page.auth.mailPlaceholder') : $t('page.auth.mobilePlaceholder')
 );
+
+// 按账号格式自动选择渠道：邮箱 → 邮件，手机号 → 短信
+watch(account, value => {
+  const text = String(value ?? '').trim();
+  if (!text) return;
+  if (emailPattern.test(text)) channel.value = 'mail';
+  else if (mobilePattern.test(text)) channel.value = 'sms';
+});
 
 function startCountdown() {
   countdown.value = 60;

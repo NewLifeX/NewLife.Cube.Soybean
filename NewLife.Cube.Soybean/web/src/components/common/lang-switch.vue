@@ -36,7 +36,7 @@ function changeLang(lang: App.I18n.LangType) {
 
 <template>
   <ElDropdown trigger="click">
-    <div>
+    <div class="lang-switch">
       <ButtonIcon :tooltip-content="tooltipContent" tooltip-placement="left">
         <SvgIcon icon="heroicons:language" />
       </ButtonIcon>

@@ -11,6 +11,8 @@ export interface ColumnPrefs {
   order: string[];
   /** 用户显式隐藏的字段名 */
   hidden: string[];
+  /** 用户设置的固定列（字段名 → left/right；缺省沿用元数据） */
+  fixed?: Record<string, 'left' | 'right'>;
 }
 
 /** 参与合并的最小列描述：支持扁平 name 或 FieldMapping 的嵌套 field.name */
@@ -84,7 +86,7 @@ export function setColumnVisible(prefs: ColumnPrefs, name: string, visible: bool
   const hidden = new Set(prefs.hidden.map(item => item.toLowerCase()));
   if (visible) hidden.delete(name.toLowerCase());
   else hidden.add(name.toLowerCase());
-  return { order: [...prefs.order], hidden: [...hidden] };
+  return { ...prefs, order: [...prefs.order], hidden: [...hidden] };
 }
 
 /**
@@ -100,12 +102,35 @@ export function moveColumn(prefs: ColumnPrefs, names: string[], name: string, de
   const order = normalizeOrder(prefs.order, names);
   const index = order.findIndex(item => item.toLowerCase() === name.toLowerCase());
   const target = index + delta;
-  if (index < 0 || target < 0 || target >= order.length) return { order, hidden: [...prefs.hidden] };
+  if (index < 0 || target < 0 || target >= order.length) return { ...prefs, order, hidden: [...prefs.hidden] };
 
   const next = [...order];
   const [item] = next.splice(index, 1);
   next.splice(target, 0, item);
-  return { order: next, hidden: [...prefs.hidden] };
+  return { ...prefs, order: next, hidden: [...prefs.hidden] };
+}
+
+/**
+ * 设置列固定方向
+ *
+ * @param prefs 当前偏好
+ * @param name 字段名
+ * @param fixed 固定方向；空串表示取消固定
+ * @returns 新偏好（不修改入参）
+ */
+export function setColumnFixed(prefs: ColumnPrefs, name: string, fixed: '' | 'left' | 'right'): ColumnPrefs {
+  const next = { ...(prefs.fixed ?? {}) };
+  if (fixed) next[name] = fixed;
+  else delete next[name];
+  return { ...prefs, order: [...prefs.order], hidden: [...prefs.hidden], fixed: next };
+}
+
+/** 读取用户设置的固定方向（大小写不敏感） */
+export function columnFixedOf(prefs: ColumnPrefs | null | undefined, name: string): 'left' | 'right' | undefined {
+  const fixed = prefs?.fixed;
+  if (!fixed) return undefined;
+  const key = Object.keys(fixed).find(item => item.toLowerCase() === name.toLowerCase());
+  return key === undefined ? undefined : fixed[key];
 }
 
 /** 把元数据顺序补进用户列序，确保移动时位置稳定 */
@@ -119,10 +144,19 @@ export function parseColumnPrefs(raw: string | null | undefined): ColumnPrefs {
   if (!raw) return emptyColumnPrefs();
   try {
     const value = JSON.parse(raw) as Partial<ColumnPrefs>;
-    return {
+    const fixed: Record<string, 'left' | 'right'> = {};
+    if (value.fixed && typeof value.fixed === 'object') {
+      Object.entries(value.fixed).forEach(([key, direction]) => {
+        if (direction === 'left' || direction === 'right') fixed[key] = direction;
+      });
+    }
+    const result: ColumnPrefs = {
       order: Array.isArray(value.order) ? value.order.filter(item => typeof item === 'string') : [],
       hidden: Array.isArray(value.hidden) ? value.hidden.filter(item => typeof item === 'string') : []
     };
+    // 兼容旧偏好：没有固定列时不写出空对象
+    if (Object.keys(fixed).length) result.fixed = fixed;
+    return result;
   } catch {
     return emptyColumnPrefs();
   }
@@ -130,5 +164,8 @@ export function parseColumnPrefs(raw: string | null | undefined): ColumnPrefs {
 
 /** 序列化列偏好 */
 export function serializeColumnPrefs(prefs: ColumnPrefs): string {
-  return JSON.stringify({ order: prefs.order, hidden: prefs.hidden });
+  const fixed = prefs.fixed ?? {};
+  return Object.keys(fixed).length
+    ? JSON.stringify({ order: prefs.order, hidden: prefs.hidden, fixed })
+    : JSON.stringify({ order: prefs.order, hidden: prefs.hidden });
 }

@@ -128,9 +128,14 @@ function getGlobalMenuByBaseRoute(route: RouteLocationNormalizedLoaded | Elegant
   const { SvgIconVNode } = useSvgIcon();
 
   const { name, path } = route;
-  const { title, i18nKey, icon = import.meta.env.VITE_MENU_ICON, localIcon, iconFontSize } = route.meta ?? {};
+  const meta = (route.meta ?? {}) as Record<string, unknown>;
+  const i18nKey = meta.i18nKey as App.I18n.I18nKey | undefined;
+  const icon = (meta.icon as string | undefined) || import.meta.env.VITE_MENU_ICON;
+  const localIcon = meta.localIcon as string | undefined;
+  const iconFontSize = meta.iconFontSize as number | undefined;
+  const href = meta.href as string | undefined;
 
-  const label = i18nKey ? $t(i18nKey) : title!;
+  const label = i18nKey ? $t(i18nKey) : (meta.title as string) || '';
 
   const menu: App.Global.Menu = {
     key: name as string,
@@ -138,7 +143,10 @@ function getGlobalMenuByBaseRoute(route: RouteLocationNormalizedLoaded | Elegant
     i18nKey,
     routeKey: name as RouteKey,
     routePath: path as RouteMap[RouteKey],
-    icon: SvgIconVNode({ icon, localIcon, fontSize: iconFontSize || 20 })
+    icon: SvgIconVNode({ icon, localIcon, fontSize: iconFontSize || 20 }),
+    iconName: icon,
+    href: typeof href === 'string' ? href : undefined,
+    newWindow: meta.newWindow === true
   };
 
   return menu;

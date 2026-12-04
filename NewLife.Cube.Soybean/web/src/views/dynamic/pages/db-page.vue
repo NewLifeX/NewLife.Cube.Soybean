@@ -7,6 +7,7 @@ import {
   normalizeDiffList,
   normalizeSchemaList,
   precisionText,
+  type DbColumnView,
   type DbDiffView,
   type DbItemView,
   type DbSchemaTableView
@@ -226,10 +227,10 @@ onMounted(loadDatabases);
               <template #default="{ row }">{{ row.length || '' }}</template>
             </ElTableColumn>
             <ElTableColumn :label="$t('dbAdmin.precision')" width="110" align="center">
-              <template #default="{ row }">{{ precisionText(row) }}</template>
+              <template #default="{ row }">{{ precisionText(row as DbColumnView) }}</template>
             </ElTableColumn>
             <ElTableColumn :label="$t('dbAdmin.keyFlag')" width="70" align="center">
-              <template #default="{ row }">{{ columnFlag(row) }}</template>
+              <template #default="{ row }">{{ columnFlag(row as DbColumnView) }}</template>
             </ElTableColumn>
             <ElTableColumn :label="$t('dbAdmin.nullable')" width="80" align="center">
               <template #default="{ row }">{{ row.nullable ? $t('common.yesOrNo.yes') : $t('common.yesOrNo.no') }}</template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { storeToRefs } from 'pinia';
 import { useThemeStore } from '@/store/modules/theme';
 import { $t } from '@/locales';
 import SettingItem from '../components/setting-item.vue';
@@ -6,6 +7,7 @@ import SettingItem from '../components/setting-item.vue';
 defineOptions({ name: 'ThemeColor' });
 
 const themeStore = useThemeStore();
+const { isInfoFollowPrimary, recommendColor, themeColors } = storeToRefs(themeStore);
 
 function handleUpdateColor(color: string | null, key: App.Theme.ThemeColorKey) {
   if (color !== null) {
@@ -54,19 +56,19 @@ const swatches: string[] = [
         </p>
       </template>
       <SettingItem key="recommend-color" :label="$t('theme.recommendColor')">
-        <ElSwitch v-model="themeStore.recommendColor" />
+        <ElSwitch v-model="recommendColor" />
       </SettingItem>
     </ElTooltip>
-    <SettingItem v-for="(_, key) in themeStore.themeColors" :key="key" :label="$t(`theme.themeColor.${key}`)">
+    <SettingItem v-for="(_, key) in themeColors" :key="key" :label="$t(`theme.themeColor.${key}`)">
       <template v-if="key === 'info'" #suffix>
-        <ElCheckbox v-model="themeStore.isInfoFollowPrimary">
+        <ElCheckbox v-model="isInfoFollowPrimary">
           {{ $t('theme.themeColor.followPrimary') }}
         </ElCheckbox>
       </template>
       <ElColorPicker
-        v-model="themeStore.themeColors[key]"
+        v-model="themeColors[key]"
         class="w-40px"
-        :disabled="key === 'info' && themeStore.isInfoFollowPrimary"
+        :disabled="key === 'info' && isInfoFollowPrimary"
         :show-alpha="false"
         :predefine="swatches"
         @change="handleUpdateColor($event, key)"

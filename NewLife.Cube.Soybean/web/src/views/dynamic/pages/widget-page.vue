@@ -263,7 +263,9 @@ onMounted(load);
             <ElSwitch
               :model-value="row.enable"
               :disabled="saving"
-              @update:model-value="(value: string | number | boolean) => toggleEnable(row, Boolean(value))"
+              @update:model-value="
+                (value: string | number | boolean) => toggleEnable(row as WidgetItem, Boolean(value))
+              "
             />
           </template>
         </ElTableColumn>
@@ -274,14 +276,14 @@ onMounted(load);
               :icon="ArrowUp"
               :aria-label="$t('widgetAdmin.moveUp')"
               :disabled="saving || !row.groupKey"
-              @click="moveItem(row, -1)"
+              @click="moveItem(row as WidgetRow, -1)"
             />
             <ElButton
               link
               :icon="ArrowDown"
               :aria-label="$t('widgetAdmin.moveDown')"
               :disabled="saving || !row.groupKey"
-              @click="moveItem(row, 1)"
+              @click="moveItem(row as WidgetRow, 1)"
             />
           </template>
         </ElTableColumn>

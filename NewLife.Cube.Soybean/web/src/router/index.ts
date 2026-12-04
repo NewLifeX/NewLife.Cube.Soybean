@@ -56,6 +56,45 @@ const extraRoutes: RouteRecordRaw[] = [
     ]
   },
   {
+    name: 'notify-center',
+    path: '/notify',
+    component: BaseLayout,
+    children: [
+      {
+        name: 'notify_center',
+        path: '',
+        component: () => import('@/views/notify/index.vue'),
+        meta: { title: 'notify', i18nKey: 'page.notify.title', icon: 'mdi:bell-outline', hideInMenu: true }
+      }
+    ]
+  },
+  {
+    name: 'admin-file',
+    path: '/admin/file',
+    component: BaseLayout,
+    children: [
+      {
+        name: 'admin_file',
+        path: '',
+        component: () => import('@/views/file/index.vue'),
+        meta: { title: 'fileManager', icon: 'mdi:folder-outline', hideInMenu: true }
+      }
+    ]
+  },
+  {
+    name: 'admin-notification-send',
+    path: '/admin/notificationsend',
+    component: BaseLayout,
+    children: [
+      {
+        name: 'admin_notification_send',
+        path: '',
+        component: () => import('@/views/notification-send/index.vue'),
+        meta: { title: 'notificationSend', icon: 'mdi:send-outline', hideInMenu: true }
+      }
+    ]
+  },
+  {
     name: 'cube-form-page',
     path: '/:area/:controller/:action(Add|Edit|Detail|New)',
     component: BaseLayout,

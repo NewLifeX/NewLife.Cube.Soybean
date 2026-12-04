@@ -103,6 +103,7 @@ onMounted(load);
       :entity-name="page.entity.value?.displayName"
       :pk-field="page.pkField.value"
       :api-type="type"
+      :wide="true"
       @update:model-value="!$event && goBack()"
       @submit="handleSubmit"
     />

@@ -9,6 +9,8 @@ import ServerInfoPage from './pages/server-info.vue';
 import WidgetPage from './pages/widget-page.vue';
 import LovPage from './pages/lov-page.vue';
 import EntityFormPage from './pages/form-page.vue';
+import FileManagerPage from '../file/index.vue';
+import NotificationSendPage from '../notification-send/index.vue';
 import { findSettingsEntry } from './settings/use-settings';
 
 defineOptions({ name: 'DynamicPage' });
@@ -55,6 +57,8 @@ const isWidget = computed(() => normalizedPath.value === '/cube/widget');
 const isServerInfo = computed(() => normalizedPath.value === '/admin/index/main');
 const isDb = computed(() => normalizedPath.value === '/admin/db');
 const isLov = computed(() => normalizedPath.value === '/admin/lov');
+const isFile = computed(() => normalizedPath.value === '/admin/file');
+const isNotifySend = computed(() => normalizedPath.value === '/admin/notificationsend');
 </script>
 
 <template>
@@ -63,6 +67,8 @@ const isLov = computed(() => normalizedPath.value === '/admin/lov');
   <ServerInfoPage v-else-if="isServerInfo" />
   <DbPage v-else-if="isDb" />
   <LovPage v-else-if="isLov" />
+  <FileManagerPage v-else-if="isFile" />
+  <NotificationSendPage v-else-if="isNotifySend" />
   <SettingsPage v-else-if="settingsEntry" :controller="settingsEntry.controller" />
   <EntityFormPage v-else-if="formRoute" :key="currentPath" :type="formRoute.type" :mode="formRoute.mode" />
   <EntityList v-else :key="apiType" :type="apiType" :title="title" />

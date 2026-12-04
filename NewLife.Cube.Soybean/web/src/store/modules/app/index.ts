@@ -1,4 +1,4 @@
-import { effectScope, nextTick, onScopeDispose, ref, watch } from 'vue';
+import { computed, effectScope, nextTick, onScopeDispose, ref, watch } from 'vue';
 import { breakpointsTailwind, useBreakpoints, useEventListener, useTitle } from '@vueuse/core';
 import { defineStore } from 'pinia';
 import { useBoolean } from '@sa/hooks';
@@ -7,14 +7,17 @@ import { localStg } from '@/utils/storage';
 import { SetupStoreId } from '@/enum';
 import { $t, setLocale } from '@/locales';
 import { setDayjsLocale } from '@/locales/dayjs';
+import { intersectLanguages, languageLabel } from '@/shared/site-language';
 import { useRouteStore } from '../route';
 import { useTabStore } from '../tab';
 import { useThemeStore } from '../theme';
+import { useSiteStore } from '../site';
 
 export const useAppStore = defineStore(SetupStoreId.App, () => {
   const themeStore = useThemeStore();
   const routeStore = useRouteStore();
   const tabStore = useTabStore();
+  const siteStore = useSiteStore();
   const scope = effectScope();
   const breakpoints = useBreakpoints(breakpointsTailwind);
   const { bool: themeDrawerVisible, setTrue: openThemeDrawer, setFalse: closeThemeDrawer } = useBoolean();
@@ -50,15 +53,27 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
 
   const locale = ref<App.I18n.LangType>(localStg.get('lang') || 'zh-CN');
 
-  const localeOptions: App.I18n.LangOption[] = [
-    { label: '中文', key: 'zh-CN' },
-    { label: 'English', key: 'en-US' }
-  ];
+  /** 前端已完成翻译的语言（共享包 11 语词表尚未发布，先只上架有词表的语言） */
+  const TRANSLATED_LANGUAGES: App.I18n.LangType[] = ['zh-CN', 'en-US'];
+
+  /** 语言选项：后端语言清单 ∩ 前端翻译；站点锁定语言时只留当前项 */
+  const localeOptions = computed<App.I18n.LangOption[]>(() => {
+    const server = siteStore.language?.options?.map(item => item.name) ?? [];
+    const available = intersectLanguages(server, TRANSLATED_LANGUAGES) as App.I18n.LangType[];
+    const list = available.length ? available : [...TRANSLATED_LANGUAGES];
+    return list.map(key => ({ key, label: languageLabel(key) }));
+  });
+
+  /** 站点是否锁定语言（锁定后隐藏切换入口） */
+  const localeLocked = computed(() => siteStore.language?.locked === true);
 
   function changeLocale(lang: App.I18n.LangType) {
+    if (locale.value === lang) return;
     locale.value = lang;
     setLocale(lang);
     localStg.set('lang', lang);
+    // 菜单、实体名与字段标题由后端按 Accept-Language 下发，刷新后重新拉取才能完成切换
+    window.location.reload();
   }
 
   /** Update document title by locale */
@@ -120,6 +135,21 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
       // set dayjs locale
       setDayjsLocale(locale.value);
     });
+
+    // 站点语言：未显式选择时跟随服务端解析结果；锁定语言时强制使用站点语言
+    watch(
+      () => [siteStore.language?.current, siteStore.language?.locked] as const,
+      ([current, locked]) => {
+        const stored = localStg.get('lang');
+        const serverLanguage = current as App.I18n.LangType | undefined;
+        if (!serverLanguage || !TRANSLATED_LANGUAGES.includes(serverLanguage)) return;
+        if (locked || !stored) {
+          locale.value = serverLanguage;
+          setLocale(serverLanguage);
+        }
+      },
+      { immediate: true }
+    );
   });
 
   // cache mixSiderFixed
@@ -142,6 +172,7 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
     fullContent,
     locale,
     localeOptions,
+    localeLocked,
     changeLocale,
     themeDrawerVisible,
     openThemeDrawer,

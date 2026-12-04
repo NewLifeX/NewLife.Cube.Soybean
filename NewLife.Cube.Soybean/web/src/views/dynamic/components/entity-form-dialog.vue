@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus';
-import type { FieldMapping } from '@newlifex/cube';
+import type { FieldError, FieldMapping } from '@newlifex/cube';
 import { isBlankValue } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { useAuthStore } from '@/store/modules/auth';
@@ -51,6 +51,10 @@ interface Props {
   treeData?: Record<string, unknown>[];
   /** 页面呈现配置（默认值/条件必填/条件显示） */
   preset?: FormPreset | null;
+  /** 后端字段级校验错误（ApiError.fieldErrors），按字段名回填到表单 */
+  fieldErrors?: FieldError[];
+  /** 宽弹窗（列表新增/编辑）：三列栅格 + 底部保存栏；整页表单路由传 false 保持原布局 */
+  wide?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -61,7 +65,9 @@ const props = withDefaults(defineProps<Props>(), {
   pkField: 'id',
   apiType: '',
   treeData: () => [],
-  preset: null
+  preset: null,
+  fieldErrors: () => [],
+  wide: true
 });
 
 const emit = defineEmits<{
@@ -81,6 +87,8 @@ const model = ref<Record<string, any>>({});
 const lovOptions = ref<Record<string, { label: string; value: string }[]>>({});
 /** 编辑初始值快照：字段名 → 序列化值，用于只提交真正变更的字段 */
 const initialValues = ref<Record<string, string>>({});
+/** 后端字段级错误：字段名（原样） → 消息 */
+const serverErrors = ref<Record<string, string>>({});
 
 const isView = computed(() => props.mode === 'view');
 
@@ -133,6 +141,34 @@ function fieldLabel(item: FieldMapping) {
   return item.field.displayName || item.field.header || item.field.name;
 }
 
+/** 后端字段名可能大小写不同，按不区分大小写匹配表单字段 */
+function normalizeFieldName(name: string) {
+  const field = props.fields.find(item => item.field.name.toLowerCase() === name.toLowerCase());
+  return field?.field.name ?? name;
+}
+
+/** 应用后端字段错误：写入校验规则并触发一次校验，自动切到错误页签 */
+async function applyFieldErrors(errors: FieldError[]) {
+  if (!errors.length) {
+    serverErrors.value = {};
+    return;
+  }
+
+  const next: Record<string, string> = {};
+  errors.forEach(error => {
+    const name = normalizeFieldName(error.field);
+    if (props.fields.some(item => item.field.name === name)) next[name] = error.message;
+  });
+  serverErrors.value = next;
+
+  const first = Object.keys(next)[0];
+  if (first) {
+    const index = formTabs.value.findIndex(group => group.fields.some(item => item.field.name === first));
+    if (index >= 0) activeTab.value = String(index);
+    await formRef.value?.validateField([...Object.keys(next), props.pkField]).catch(() => undefined);
+  }
+}
+
 function isMultiple(item: FieldMapping) {
   return item.widget === 'lovMulti' || item.field.multiple === true;
 }
@@ -167,6 +203,20 @@ const rules = computed<FormRules>(() => {
     if (isMultiple(item)) rule.type = 'array';
     result[item.field.name] = [rule];
   }
+
+  // 后端字段级错误优先显示，用户修改该字段后自动清除
+  Object.entries(serverErrors.value).forEach(([name, message]) => {
+    const rule: FormItemRule = {
+      validator: (_rule, _value, callback) => {
+        if (serverErrors.value[name]) callback(new Error(serverErrors.value[name]));
+        else callback();
+      },
+      trigger: 'change'
+    };
+    const existing = result[name];
+    result[name] = [...(Array.isArray(existing) ? existing : existing ? [existing] : []), rule];
+  });
+
   return result;
 });
 
@@ -646,7 +696,39 @@ async function handleSubmit() {
 }
 
 function close() {
-  emit('update:modelValue', false);
+  void requestClose(() => emit('update:modelValue', false));
+}
+
+/** 未保存修改判定：与打开弹窗时的序列化快照逐字段比较 */
+function hasUnsavedChanges() {
+  if (isView.value) return false;
+  return props.fields.some(item => {
+    const name = item.field.name;
+    const current = JSON.stringify(serializeValue(item, model.value[name]) ?? null);
+    return current !== initialValues.value[name];
+  });
+}
+
+/** 关闭前确认：用户手动关闭（按钮/遮罩/ESC）时提示未保存 */
+async function requestClose(done: () => void) {
+  if (!hasUnsavedChanges()) {
+    done();
+    return;
+  }
+  try {
+    await ElMessageBox.confirm($t('page.form.unsavedConfirm'), $t('common.warning'), {
+      type: 'warning',
+      confirmButtonText: $t('common.confirm'),
+      cancelButtonText: $t('common.cancel')
+    });
+    done();
+  } catch {
+    // 留在表单继续编辑
+  }
+}
+
+function handleBeforeClose(done: () => void) {
+  void requestClose(done);
 }
 
 /** AI 填表注册的注销函数：弹窗关闭时注销，避免 fill_form 填到隐藏表单 */
@@ -659,10 +741,12 @@ watch(
     unregisterAiFill = null;
     if (!visible) return;
     buildModel();
+    serverErrors.value = {};
     // 默认选中第一个包含可编辑字段的页签（修复新增弹窗落在只读编号页签）
     activeTab.value = String(firstEditableGroupIndex(formTabs.value));
     loadLovOptions();
     loadDepartments();
+    void applyFieldErrors(props.fieldErrors ?? []);
 
     // 查看模式不接收 AI 填表；只填充表单中真实存在的字段，忽略未知键
     if (!isView.value) {
@@ -681,6 +765,24 @@ onUnmounted(() => {
   unregisterAiFill?.();
   unregisterAiFill = null;
 });
+
+// 父组件提交失败后回填字段错误（同一弹窗保持打开）
+watch(
+  () => props.fieldErrors,
+  errors => {
+    if (props.modelValue) void applyFieldErrors(errors ?? []);
+  },
+  { deep: true }
+);
+
+// 用户修改任意字段后清除后端错误，避免“改完还红”
+watch(
+  model,
+  () => {
+    if (Object.keys(serverErrors.value).length) serverErrors.value = {};
+  },
+  { deep: true }
+);
 </script>
 
 <template>
@@ -688,9 +790,11 @@ onUnmounted(() => {
     :model-value="modelValue"
     :title="title"
     :width="dialogWidth"
+    :class="{ 'entity-form-dialog': wide }"
     top="6vh"
     destroy-on-close
     append-to-body
+    :before-close="handleBeforeClose"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <ElForm ref="formRef" :model="model" :rules="rules" label-width="110px" class="entity-form">
@@ -705,13 +809,13 @@ onUnmounted(() => {
           :label="tabLabel(group.category)"
           :name="String(groupIndex)"
         >
-          <div class="grid grid-cols-1 gap-x-16px md:grid-cols-2">
+          <div class="entity-form__grid" :class="{ 'entity-form__grid--wide': wide }">
             <ElFormItem
               v-for="item in group.fields"
               :key="item.field.name"
               :label="fieldLabel(item)"
               :prop="item.field.name"
-              :class="{ 'md:col-span-2': isWide(item) || isPermissionField(item) || isRoleDepartmentField(item) }"
+              :class="{ 'entity-form__wide': isWide(item) || isPermissionField(item) || isRoleDepartmentField(item) }"
             >
               <ElInput
                 v-if="isView || isVirtualField(item.field)"
@@ -891,16 +995,20 @@ onUnmounted(() => {
                 v-model="model[item.field.name]"
                 :placeholder="item.field.description || item.field.name"
               />
+              <div v-if="item.field.description" class="field-description">{{ item.field.description }}</div>
             </ElFormItem>
           </div>
         </ElTabPane>
       </ElTabs>
     </ElForm>
     <template #footer>
-      <ElButton v-if="!isView" @click="close">{{ $t('common.cancel') }}</ElButton>
-      <ElButton type="primary" :loading="loading" @click="handleSubmit">
-        {{ isView ? $t('common.close') : $t('common.confirm') }}
-      </ElButton>
+      <div class="entity-form__footer">
+        <span v-if="!isView && wide" class="entity-form__hint">{{ $t('page.form.requiredHint') }}</span>
+        <ElButton v-if="!isView" @click="close">{{ $t('common.cancel') }}</ElButton>
+        <ElButton type="primary" :loading="loading" @click="handleSubmit">
+          {{ isView ? $t('common.close') : $t('common.confirm') }}
+        </ElButton>
+      </div>
     </template>
   </ElDialog>
 </template>
@@ -912,6 +1020,53 @@ onUnmounted(() => {
   padding-right: 8px;
 }
 
+.entity-form-dialog .entity-form {
+  max-height: calc(90vh - 190px);
+}
+
+/* 字段栅格：宽屏三列、中屏两列、窄屏单列；大文本类控件跨整行 */
+.entity-form__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 16px;
+}
+
+@media (min-width: 960px) {
+  .entity-form__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .entity-form__grid--wide {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.entity-form__grid .entity-form__wide {
+  grid-column: 1 / -1;
+}
+
+/* 固定底部保存栏：左侧必填提示，右侧取消/确认 */
+.entity-form__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.entity-form__hint {
+  margin-right: auto;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.entity-form-dialog .entity-form__footer {
+  padding-top: 8px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  background: var(--el-bg-color);
+}
+
 /* 表单内部页签：单组字段时隐藏页签头，保持原有扁平表单外观 */
 .entity-form__tabs--plain :deep(.el-tabs__header) {
   display: none;
@@ -919,6 +1074,15 @@ onUnmounted(() => {
 
 .entity-form__tabs :deep(.el-tabs__header) {
   margin-bottom: 12px;
+}
+
+/* 字段说明：控件下方弱化提示，长文本自动换行 */
+.field-description {
+  width: 100%;
+  padding-top: 2px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /* JSON/代码字段：文本域 + 格式化按钮 */
@@ -970,5 +1134,25 @@ onUnmounted(() => {
 .image-field__input {
   flex: 1;
   min-width: 0;
+}
+</style>
+
+<style>
+/* 宽弹窗：≥1200 min(1040px, 92vw)；960~1200 min(880px, 94vw)；<960 全宽 */
+.entity-form-dialog {
+  width: calc(100vw - 16px) !important;
+  max-width: none;
+}
+
+@media (min-width: 960px) {
+  .entity-form-dialog {
+    width: min(880px, 94vw) !important;
+  }
+}
+
+@media (min-width: 1200px) {
+  .entity-form-dialog {
+    width: min(1040px, 92vw) !important;
+  }
 }
 </style>

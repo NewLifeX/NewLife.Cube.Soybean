@@ -3,19 +3,44 @@
  */
 import { getFieldValue } from './field-lookup';
 
-/** 搜索控件类型 */
+/**
+ * 搜索控件类型
+ *
+ * 区间型（`range`/`dateRange`/`datetimeRange`/`numberRange`/`timeSpanRange`）统一拆成
+ * 「起止两个参数」；布尔、枚举多选、数据源多选、LOV 与地区沿用单参数。
+ */
 export type SearchKind =
   | 'keyword'
   | 'range'
   | 'dateRange'
+  | 'datetimeRange'
+  | 'numberRange'
+  | 'timeSpanRange'
   | 'date'
   | 'datetime'
+  | 'bool'
   | 'select'
+  | 'multiSelect'
   | 'lov'
+  | 'lovMulti'
   | 'area'
   | 'text'
   | 'number'
   | 'fileExists';
+
+/** 区间型搜索控件：提交时拆成起止两个参数 */
+export const SEARCH_RANGE_KINDS: readonly SearchKind[] = [
+  'range',
+  'dateRange',
+  'datetimeRange',
+  'numberRange',
+  'timeSpanRange'
+];
+
+/** 是否区间型搜索控件 */
+export function isRangeSearchKind(kind: SearchKind | undefined): boolean {
+  return kind !== undefined && SEARCH_RANGE_KINDS.includes(kind);
+}
 
 /** 搜索控件描述 */
 export interface SearchControlSpec {
@@ -63,7 +88,7 @@ export function buildSearchParams(
     if (isBlankValue(value)) continue;
     const control = byKey.get(key);
 
-    if (control?.kind === 'range' || control?.kind === 'dateRange') {
+    if (control && isRangeSearchKind(control.kind)) {
       const list = Array.isArray(value) ? value : [value];
       const [start, end] = list;
       if (!isBlankValue(start)) params[control.key] = start;
@@ -74,6 +99,19 @@ export function buildSearchParams(
     if (control?.kind === 'fileExists') {
       // 存在性条件是布尔开关：仅在为真时提交 1
       if (value === true || value === 1 || value === '1') params[control.key] = 1;
+      continue;
+    }
+
+    // 布尔搜索统一提交 1/0，兼容后端 ToBoolean 与布尔模型绑定
+    if (control?.kind === 'bool') {
+      params[control.key] = value === true || value === 1 || value === '1' ? 1 : 0;
+      continue;
+    }
+
+    // 多选（数据源/LOV）与其它数组统一提交逗号串，避免 qs 序列化成数组下标而被后端忽略
+    if (Array.isArray(value)) {
+      const list = value.filter(item => !isBlankValue(item));
+      if (list.length) params[key] = list.map(String).join(',');
       continue;
     }
 
@@ -96,7 +134,7 @@ export function mapUrlParamsToSearchValues(
 ): Record<string, unknown> {
   const values: Record<string, unknown> = {};
   for (const control of controls) {
-    if (control.kind === 'range' || control.kind === 'dateRange') {
+    if (isRangeSearchKind(control.kind)) {
       const start = query[control.key];
       const end = control.endKey ? query[control.endKey] : undefined;
       if (!isBlankValue(start) || !isBlankValue(end)) values[control.key] = [start ?? '', end ?? ''];

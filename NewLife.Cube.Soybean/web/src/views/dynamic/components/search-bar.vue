@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { buildSearchControl, dictValueOf, type SearchControl } from '../shared';
+import { dictValueOf, type SearchControl } from '../shared';
 import { buildSearchParams } from '@/shared/query';
 import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
+import AreaSelect from './area-select.vue';
+import TimeSpanInput from './time-span-input.vue';
 
 defineOptions({ name: 'DynamicSearchBar' });
 
@@ -20,6 +22,7 @@ const emit = defineEmits<{
 }>();
 
 // Element Plus 组件的 v-model 需要具体类型，模板里无法写断言，这里放宽为 any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const model = reactive<Record<string, any>>({});
 
 /** 折叠时保留前 3 个搜索条件，其余条件展开后显示 */
@@ -28,9 +31,27 @@ const expanded = ref(false);
 const collapsible = computed(() => props.controls.length > COLLAPSED_COUNT);
 const visibleControls = computed(() => (expanded.value ? props.controls : props.controls.slice(0, COLLAPSED_COUNT)));
 
+/** 布尔搜索固定选项：全部/是/否 */
+const boolOptions = computed(() => [
+  { label: $t('page.search.all'), value: '' },
+  { label: $t('page.search.boolYes'), value: 1 },
+  { label: $t('page.search.boolNo'), value: 0 }
+]);
+
+const RANGE_KINDS = new Set(['range', 'dateRange', 'datetimeRange', 'numberRange', 'timeSpanRange']);
+
 function resetModel() {
   Object.keys(model).forEach(key => {
     delete model[key];
+  });
+  ensureRangeModels();
+}
+
+/** 区间控件需要数组容器，否则 v-model 写入下标会报错 */
+function ensureRangeModels() {
+  props.controls.forEach(control => {
+    if (!RANGE_KINDS.has(control.kind)) return;
+    if (!Array.isArray(model[control.key])) model[control.key] = [];
   });
 }
 
@@ -39,7 +60,7 @@ function toParams() {
     model,
     props.controls.map(control => ({
       name: control.field.name,
-      kind: control.kind === 'date' || control.kind === 'datetime' ? 'range' : control.kind,
+      kind: control.kind,
       key: control.key,
       endKey: control.endKey
     }))
@@ -57,7 +78,11 @@ function handleReset() {
 
 watch(
   () => props.controls,
-  () => resetModel()
+  () => {
+    resetModel();
+    loadLovOptions();
+  },
+  { immediate: true }
 );
 
 function optionsOf(control: SearchControl) {
@@ -100,7 +125,43 @@ async function loadLovOptions() {
   }
 }
 
+/** 区间控件的日期类型 */
+function datePickerType(control: SearchControl) {
+  return control.kind === 'dateRange' ? 'daterange' : 'datetimerange';
+}
+
+/** 区间控件的值格式 */
+function dateValueFormat(control: SearchControl) {
+  return control.kind === 'dateRange' ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss';
+}
+
+/** 时长区间单位（与表单控件一致） */
+function timeSpanUnit(control: SearchControl) {
+  const unit = control.field.props?.unit;
+  return unit === 'milliseconds' || unit === 'minutes' || unit === 'hours' ? unit : 'seconds';
+}
+
+/** 是否多选下拉 */
+function isMulti(control: SearchControl) {
+  return control.kind === 'multiSelect' || control.kind === 'lovMulti';
+}
+
+/** 是否下拉 */
+function isSelect(control: SearchControl) {
+  return ['select', 'multiSelect', 'lov', 'lovMulti', 'bool'].includes(control.kind);
+}
+
+function isRange(control: SearchControl) {
+  return RANGE_KINDS.has(control.kind);
+}
+
 onMounted(loadLovOptions);
+
+// 搜索字段变化后重新拉取值集（切换实体时）
+watch(
+  () => props.controls,
+  loadLovOptions
+);
 </script>
 
 <template>
@@ -111,7 +172,11 @@ onMounted(loadLovOptions);
           <ElInput
             v-if="control.kind === 'keyword' || control.kind === 'text'"
             v-model="model[control.key]"
-            :placeholder="control.kind === 'keyword' ? $t('page.search.keywordPlaceholder') : control.field.description || `请输入${control.field.displayName || control.field.name}`"
+            :placeholder="
+              control.kind === 'keyword'
+                ? $t('page.search.keywordPlaceholder')
+                : control.field.description || `请输入${control.field.displayName || control.field.name}`
+            "
             clearable
             @keyup.enter="handleSearch"
           />
@@ -121,29 +186,49 @@ onMounted(loadLovOptions);
             class="w-full"
             controls-position="right"
           />
-          <ElSwitch v-else-if="control.kind === 'fileExists'" v-model="model[control.key]" />
-          <ElDatePicker
-            v-else-if="control.kind === 'range' || control.kind === 'dateRange' || control.kind === 'date' || control.kind === 'datetime'"
-            v-model="model[control.key]"
-            :type="
-              control.kind === 'range' || control.kind === 'dateRange'
-                ? control.kind === 'dateRange'
-                  ? 'daterange'
-                  : 'datetimerange'
-                : control.kind === 'date'
-                  ? 'date'
-                  : 'datetime'
-            "
-            class="w-full"
-            :value-format="control.kind === 'date' || control.kind === 'dateRange' ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss'"
-            :start-placeholder="$t('page.search.startTime')"
-            :end-placeholder="$t('page.search.endTime')"
-          />
+          <div v-else-if="control.kind === 'numberRange'" class="search-range">
+            <ElInputNumber
+              v-model="model[control.key][0]"
+              :controls="false"
+              :placeholder="$t('page.search.rangeStart')"
+              class="search-range__part"
+            />
+            <span class="search-range__sep">~</span>
+            <ElInputNumber
+              v-model="model[control.key][1]"
+              :controls="false"
+              :placeholder="$t('page.search.rangeEnd')"
+              class="search-range__part"
+            />
+          </div>
+          <div v-else-if="control.kind === 'timeSpanRange'" class="search-range">
+            <TimeSpanInput v-model="model[control.key][0]" :unit="timeSpanUnit(control)" class="search-range__part" />
+            <span class="search-range__sep">~</span>
+            <TimeSpanInput v-model="model[control.key][1]" :unit="timeSpanUnit(control)" class="search-range__part" />
+          </div>
           <ElSelect
-            v-else-if="control.kind === 'select' || control.kind === 'lov'"
+            v-else-if="control.kind === 'bool'"
             v-model="model[control.key]"
             class="w-full"
             clearable
+            :placeholder="$t('page.search.all')"
+          >
+            <ElOption
+              v-for="option in boolOptions"
+              :key="String(option.value)"
+              :label="option.label"
+              :value="option.value"
+            />
+          </ElSelect>
+          <ElSelect
+            v-else-if="isSelect(control)"
+            v-model="model[control.key]"
+            class="w-full"
+            :multiple="isMulti(control)"
+            collapse-tags
+            collapse-tags-tooltip
+            clearable
+            filterable
             :placeholder="$t('page.search.all')"
           >
             <ElOption
@@ -153,6 +238,34 @@ onMounted(loadLovOptions);
               :value="option.value"
             />
           </ElSelect>
+          <AreaSelect
+            v-else-if="control.kind === 'area'"
+            v-model="model[control.key]"
+            :level="Number(control.field.props?.level) || 3"
+            :placeholder="$t('page.search.all')"
+          />
+          <ElDatePicker
+            v-else-if="isRange(control)"
+            v-model="model[control.key]"
+            :type="datePickerType(control)"
+            class="w-full"
+            :value-format="dateValueFormat(control)"
+            :start-placeholder="$t('page.search.startTime')"
+            :end-placeholder="$t('page.search.endTime')"
+          />
+          <ElDatePicker
+            v-else-if="control.kind === 'date' || control.kind === 'datetime'"
+            v-model="model[control.key]"
+            :type="control.kind === 'date' ? 'date' : 'datetime'"
+            class="w-full"
+            :value-format="control.kind === 'date' ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss'"
+            :placeholder="$t('page.search.all')"
+          />
+          <ElSwitch
+            v-else-if="control.kind === 'fileExists'"
+            v-model="model[control.key]"
+            :active-text="$t('page.search.fileExists')"
+          />
           <ElInput v-else v-model="model[control.key]" clearable @keyup.enter="handleSearch" />
         </ElFormItem>
       </div>
@@ -208,5 +321,38 @@ onMounted(loadLovOptions);
 .dynamic-search__actions {
   flex: 0 0 auto;
   margin-left: auto;
+}
+
+/* 数值/时长区间：两个输入框 + 分隔符 */
+.search-range {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.search-range__part {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-range__sep {
+  flex: none;
+  color: var(--el-text-color-secondary);
+}
+
+@media (max-width: 768px) {
+  .dynamic-search__body.is-collapsed {
+    flex-wrap: wrap;
+  }
+
+  .dynamic-search__body.is-collapsed .dynamic-search__item {
+    flex: 1 1 100%;
+  }
+
+  .dynamic-search__actions {
+    width: 100%;
+    margin-left: 0;
+  }
 }
 </style>

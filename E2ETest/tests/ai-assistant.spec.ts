@@ -27,12 +27,6 @@ function sseBody(events: Array<Record<string, unknown>>) {
   return events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('');
 }
 
-/** 打开列表页并等待首屏 */
-async function gotoList(page: Page) {
-  await page.goto('/Test/TestField');
-  await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
-}
-
 test.describe('AI 助手', () => {
   test('AISwitch 关闭时不渲染悬浮球', async ({ page }) => {
     await mockAiEnabled(page, false);
@@ -140,7 +134,8 @@ test.describe('AI 助手', () => {
       });
     });
 
-    await gotoList(page);
+    await page.goto('/workbench');
+    await expect(page.locator('.workbench')).toBeVisible({ timeout: 60_000 });
     await openAiPanel(page);
 
     await page.locator('.ai-assistant__panel textarea').first().fill('给我一个表格');
@@ -207,7 +202,7 @@ test.describe('AI 助手', () => {
     await mockAiEnabled(page);
 
     await page.route('**/Ai/AiChat', async route => {
-      const result = JSON.stringify({ kind: 'fill_form', values: { ShortText: 'AI_PREFILL' } });
+      const result = JSON.stringify({ kind: 'fill_form', values: { Name: 'AI_PREFILL' } });
       await route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
@@ -220,29 +215,30 @@ test.describe('AI 助手', () => {
       });
     });
 
-    await gotoList(page);
+    await page.goto('/Admin/User');
+    await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: '新增' }).click();
     const dialog = page.locator('.el-dialog:visible');
     await expect(dialog.locator('.entity-form')).toBeVisible({ timeout: 20_000 });
 
-    // 必填字段在「基本信息」页签
-    const tab = dialog.locator('.el-tabs__item').filter({ hasText: /^基本信息$/ });
-    if (await tab.count()) await tab.first().click();
-
-    const shortText = dialog.locator('.el-form-item').filter({ hasText: '短文本' }).locator('input').first();
-    await expect(shortText).toBeVisible();
+    const nameInput = dialog.locator('.el-form-item').filter({ hasText: '名称' }).locator('input').first();
+    await expect(nameInput).toBeVisible();
 
     await openAiPanel(page);
     await page.locator('.ai-assistant__panel textarea').first().fill('帮我填写表单');
     await page.locator('.ai-assistant__send').click();
 
-    await expect(shortText).toHaveValue('AI_PREFILL', { timeout: 10_000 });
+    await expect(nameInput).toHaveValue('AI_PREFILL', { timeout: 10_000 });
     await expect(page.locator('.ai-tool--done')).toContainText('fill_form');
 
     // 关掉表单，避免影响后续用例（先收起 AI 面板，避免遮挡弹窗底部按钮）
     await page.locator('.ai-assistant__header .el-button').last().click();
     await expect(page.locator('.ai-assistant__panel')).toBeHidden({ timeout: 10_000 });
     await dialog.locator('.el-dialog__footer .el-button').first().click();
+    // 已填入内容，关闭时二次确认放弃修改
+    const discard = page.locator('.el-message-box');
+    if (await discard.isVisible().catch(() => false)) await discard.locator('.el-button--primary').click();
     await expect(dialog).toBeHidden({ timeout: 10_000 });
   });
 });
+

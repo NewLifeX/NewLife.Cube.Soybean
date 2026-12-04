@@ -1,9 +1,9 @@
 import dayjs from 'dayjs';
-import type { DataField } from '@newlifex/cube';
-import type { FieldMapping } from '@newlifex/cube';
+import type { DataField, FieldMapping } from '@newlifex/cube';
 import { resolveUrl } from '@newlifex/cube';
 import { getFieldValue } from '@/shared/field-lookup';
-import { formatByItemType, isMinDate } from '@/shared/number-format';
+import { formatByItemType, formatInteger, isMinDate } from '@/shared/number-format';
+import type { SearchKind } from '@/shared/query';
 
 export { buildTreeRows } from '@/shared/tree-data';
 
@@ -17,6 +17,23 @@ function isDateField(field: DataField) {
   return typeName === 'datetime' || typeName === 'date' || typeName === 'datetimeoffset';
 }
 
+/** 富文本摘要：去标签 + 常见实体还原，列表单元格按纯文本展示，避免注入 */
+function htmlToText(value: unknown) {
+  return String(value)
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<\/(p|div|li|tr|h\d)>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const INTEGER_TYPES = ['int16', 'int32', 'int64', 'uint16', 'uint32', 'uint64', 'byte', 'sbyte'];
+
 /** 单元格展示文本 */
 export function formatCell(field: DataField, row: Record<string, unknown>) {
   const value = getRowValue(row, field.name);
@@ -26,7 +43,14 @@ export function formatCell(field: DataField, row: Record<string, unknown>) {
   const itemText = formatByItemType(value, field);
   if (itemText !== null) return itemText;
 
+  const itemType = (field.itemType || '').toLowerCase();
+  if (itemType === 'html' || itemType === 'richtext') return htmlToText(value);
+
   if (typeof value === 'boolean') return value ? '是' : '否';
+
+  // 整数列居右展示时带千分位，便于比较大小；主键保持简洁
+  const typeName = (field.typeName || '').toLowerCase();
+  if (!field.primaryKey && INTEGER_TYPES.includes(typeName)) return formatInteger(value);
 
   if (isDateField(field)) {
     // 后端 DateTime.MinValue 表示未填写，列表留空
@@ -67,19 +91,8 @@ export function resolveImageSrc(value: unknown) {
   return isUrlLike ? src : '';
 }
 
-/** 搜索控件类型 */
-export type SearchKind =
-  | 'keyword'
-  | 'range'
-  | 'dateRange'
-  | 'date'
-  | 'datetime'
-  | 'select'
-  | 'lov'
-  | 'area'
-  | 'text'
-  | 'number'
-  | 'fileExists';
+/** 搜索控件类型（沿用查询参数模块的单一事实源） */
+export type { SearchKind };
 
 export interface SearchControl {
   field: DataField;
@@ -90,40 +103,76 @@ export interface SearchControl {
   endKey?: string;
 }
 
-/** 根据字段元数据推断搜索控件 */
+const NUMBER_TYPES = ['int32', 'int64', 'int16', 'byte', 'decimal', 'double', 'single', 'float'];
+
+function isNumberType(typeName: string) {
+  return NUMBER_TYPES.includes(typeName);
+}
+
+function isDateType(typeName: string) {
+  return typeName === 'datetime' || typeName === 'datetimeoffset' || typeName === 'date';
+}
+
+/** 字段是否多选：显式 multiple，或 ItemType 含 multiple */
+export function isMultiField(field: DataField) {
+  const itemType = (field.itemType || '').toLowerCase();
+  return field.multiple === true || itemType.includes('multipleselect') || itemType.includes('multiselect');
+}
+
+/**
+ * 根据字段元数据推断搜索控件
+ *
+ * 判定顺序对齐《皮肤功能清单》§3.11：`lovCode`/`dataSource` 优先于 CLR 类型，
+ * 有数据源的整型字段必须渲染下拉，不能落成数字输入/数值区间。
+ */
 export function buildSearchControl(field: DataField): SearchControl {
+  const name = field.name || '';
+  const typeName = (field.typeName || '').toLowerCase();
+  const itemType = (field.itemType || '').toLowerCase();
+  const endKey = field.end || `${name}End`;
+
   if (field.kind === 'range') {
-    return { field, kind: 'range', key: field.name, endKey: field.end || `${field.name}End` };
+    if (isDateType(typeName)) {
+      const dateOnly = typeName === 'date' || itemType === 'date' || /(date|day)$/i.test(name);
+      return { field, kind: dateOnly ? 'dateRange' : 'datetimeRange', key: name, endKey };
+    }
+    if (typeName === 'timespan' || itemType.includes('timespan')) return { field, kind: 'timeSpanRange', key: name, endKey };
+    if (isNumberType(typeName)) return { field, kind: 'numberRange', key: name, endKey };
+    return { field, kind: 'range', key: name, endKey };
   }
-  if (field.kind === 'keyword' || field.name === 'q' || field.name.toLowerCase() === 'q') {
+
+  if (field.kind === 'keyword' || name === 'q' || name.toLowerCase() === 'q') {
     return { field, kind: 'keyword', key: 'q' };
   }
 
-  const typeName = (field.typeName || '').toLowerCase();
-  const itemType = (field.itemType || '').toLowerCase();
-
   // 附件存在性：附件前缀 → 布尔开关
   if (itemType.startsWith('image') || itemType.startsWith('file')) {
-    return { field, kind: 'fileExists', key: field.name };
+    return { field, kind: 'fileExists', key: name };
   }
-  if (itemType.startsWith('area')) return { field, kind: 'area', key: field.name };
+  if (itemType.startsWith('area')) return { field, kind: 'area', key: name };
 
-  if (typeName === 'datetime' || typeName === 'datetimeoffset' || typeName === 'date') {
-    const dateOnly = typeName === 'date' || itemType === 'date' || /(date|day)$/i.test(field.name);
-    return { field, kind: dateOnly ? 'date' : 'datetime', key: field.name };
+  if (typeName === 'boolean') return { field, kind: 'bool', key: name };
+
+  // 值集/数据字典优先于数值类型：有选项的字段一律下拉
+  if (field.lovCode && !field.dataSource) {
+    return { field, kind: isMultiField(field) ? 'lovMulti' : 'lov', key: name };
   }
-
-  if (typeName === 'boolean') return { field, kind: 'select', key: field.name };
-  if (field.lovCode) return { field, kind: 'lov', key: field.name };
   if (field.dataSource) {
-    return { field, kind: itemType.includes('multiple') && !itemType.includes('multipleSelect') ? 'lov' : 'select', key: field.name };
+    return { field, kind: isMultiField(field) ? 'multiSelect' : 'select', key: name };
+  }
+  if (itemType.includes('multipleselect')) return { field, kind: 'multiSelect', key: name };
+  if (itemType.includes('singleselect')) return { field, kind: 'select', key: name };
+
+  if (isDateType(typeName)) {
+    const dateOnly = typeName === 'date' || itemType === 'date' || /(date|day)$/i.test(name);
+    return { field, kind: dateOnly ? 'date' : 'datetime', key: name };
   }
 
-  if (['int32', 'int64', 'int16', 'decimal', 'double', 'single', 'float'].includes(typeName)) {
-    return { field, kind: 'number', key: field.name };
-  }
+  if (typeName === 'timespan' || itemType.includes('timespan')) return { field, kind: 'number', key: name };
 
-  return { field, kind: 'text', key: field.name };
+  if (isNumberType(typeName)) return { field, kind: 'number', key: name };
+
+  return { field, kind: 'text', key: name };
 }
 
 export interface SearchValues {

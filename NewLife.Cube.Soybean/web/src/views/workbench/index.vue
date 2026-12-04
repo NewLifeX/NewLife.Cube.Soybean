@@ -14,6 +14,8 @@ import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
 import { localStg } from '@/utils/storage';
 import { resolveIconName } from '@/utils/icon';
+import { renderMarkdown } from '@/shared/ai-markdown';
+import { useAuthStore } from '@/store/modules/auth';
 import KpiCard from './components/kpi-card.vue';
 import MonitorChart from './components/monitor-chart.vue';
 
@@ -21,6 +23,7 @@ defineOptions({ name: 'CubeWorkbench' });
 
 const loader = createWorkbenchLoader(cubeApi);
 const layoutLoader = createWidgetLayoutLoader(cubeApi);
+const authStore = useAuthStore();
 
 const view = ref<WorkbenchView | null>(null);
 const loading = ref(false);
@@ -126,7 +129,13 @@ async function load() {
       visibleWidgets.value = [];
       hiddenWidgets.value = [];
     } else {
-      view.value = buildWorkbenchView(res.data);
+      // 后端会按已保存布局把隐藏卡片从 widgets 移到 hiddenWidgets；
+      // 合并后交给布局归并，才能在工作台继续显示“已隐藏的卡片”并支持恢复
+      const payload = res.data;
+      view.value = buildWorkbenchView({
+        ...payload,
+        widgets: [...(payload.widgets ?? []), ...(payload.hiddenWidgets ?? [])],
+      });
       layout.value = await layoutLoader.load();
       applyLayout(view.value.widgets);
     }
@@ -189,6 +198,84 @@ function widgetSpan(widget: WorkbenchWidgetView) {
 
 const dateText = dayjs().format(localStg.get('lang') === 'en-US' ? 'dddd, MMMM D, YYYY' : 'YYYY年M月D日dddd');
 
+/* ---------------- AI 系统诊断（E-03） ---------------- */
+
+const canDiagnose = computed(() => authStore.cubeInfo.isSystemAdmin === true);
+const diagnoseVisible = ref(false);
+const diagnoseRunning = ref(false);
+const diagnoseText = ref('');
+const diagnoseError = ref('');
+
+/** 应用内资源地址（兼容子目录部署） */
+function assetUrl(path: string) {
+  const base = String(import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+  return `${base}${path}`;
+}
+
+/** 读取 SSE 数据行：只取 data: 后的 JSON，兼容 data:{...} */
+function handleDiagnoseChunk(payload: string) {
+  const text = payload.trim();
+  if (!text) return;
+  try {
+    const event = JSON.parse(text) as { type?: string; content?: string; message?: string };
+    if (event.type === 'text' && event.content) diagnoseText.value += event.content;
+    else if (event.type === 'error') diagnoseError.value = event.message || $t('page.workbench.diagnoseFailed');
+  } catch {
+    diagnoseText.value += text;
+  }
+}
+
+/** 流式读取 AI 诊断报告（GET SSE，令牌走 Authorization 头，不进 URL） */
+async function startDiagnose() {
+  if (diagnoseRunning.value) return;
+  diagnoseRunning.value = true;
+  diagnoseError.value = '';
+  diagnoseText.value = '';
+
+  try {
+    const token = localStg.get('token');
+    const response = await fetch(assetUrl('/api/Admin/Index/AiDiagnose'), {
+      headers: {
+        Accept: 'text/event-stream',
+        'Accept-Language': localStg.get('lang') || 'zh-CN',
+        ...(token ? { Authorization: `bearer ${token}` } : {})
+      },
+      credentials: 'include'
+    });
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('stream unavailable');
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+      // eslint-disable-next-line no-await-in-loop
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        handleDiagnoseChunk(line.slice(5));
+      }
+    }
+    if (buffer.startsWith('data:')) handleDiagnoseChunk(buffer.slice(5));
+  } catch (error) {
+    diagnoseError.value = error instanceof Error ? error.message : $t('page.workbench.diagnoseFailed');
+  } finally {
+    diagnoseRunning.value = false;
+  }
+}
+
+function openDiagnose() {
+  diagnoseVisible.value = true;
+  if (!diagnoseText.value && !diagnoseRunning.value) void startDiagnose();
+}
+
+const diagnoseHtml = computed(() => renderMarkdown(diagnoseText.value));
+
 onMounted(load);
 </script>
 
@@ -215,6 +302,10 @@ onMounted(load);
           <span v-if="view.roleText" class="workbench__role">{{ view.roleText }}</span>
           <ElButton class="workbench__ghost" @click="toggleLayoutEditing">
             {{ $t(layoutEditing ? 'page.workbench.finishLayout' : 'page.workbench.editLayout') }}
+          </ElButton>
+          <ElButton v-if="canDiagnose" class="workbench__ghost" @click="openDiagnose">
+            <SvgIcon icon="mdi:stethoscope" class="mr-4px text-icon" />
+            {{ $t('page.workbench.diagnose') }}
           </ElButton>
           <template v-if="layoutEditing">
             <ElButton
@@ -398,11 +489,67 @@ onMounted(load);
         </ElCol>
       </ElRow>
     </template>
+
+    <ElDialog v-model="diagnoseVisible" :title="$t('page.workbench.diagnoseTitle')" width="720px" top="8vh">
+      <div v-loading="diagnoseRunning" class="diagnose">
+        <ElAlert
+          v-if="diagnoseError"
+          type="error"
+          :closable="false"
+          show-icon
+          :title="$t('page.workbench.diagnoseFailed')"
+          :description="diagnoseError"
+        />
+        <div v-else-if="diagnoseText" class="diagnose__report" v-html="diagnoseHtml" />
+        <ElEmpty
+          v-else-if="!diagnoseRunning"
+          :description="$t('page.workbench.diagnoseEmpty')"
+          :image-size="90"
+        />
+        <p v-else class="text-13px text-[var(--el-text-color-secondary)]">
+          {{ $t('page.workbench.diagnoseRunning') }}
+        </p>
+      </div>
+      <template #footer>
+        <ElButton :loading="diagnoseRunning" :disabled="diagnoseRunning" @click="startDiagnose">
+          {{ $t('page.workbench.diagnoseStart') }}
+        </ElButton>
+        <ElButton @click="diagnoseVisible = false">{{ $t('common.close') }}</ElButton>
+      </template>
+    </ElDialog>
   </div>
 </template>
 
 <style scoped>
 /* 工作台整体与页面边框保持 16px 间距 */
+.diagnose {
+  min-height: 200px;
+}
+
+.diagnose__report {
+  font-size: 13px;
+  line-height: 1.8;
+  word-break: break-word;
+}
+
+.diagnose__report :deep(h1),
+.diagnose__report :deep(h2),
+.diagnose__report :deep(h3) {
+  margin: 12px 0 6px;
+  font-size: 15px;
+}
+
+.diagnose__report :deep(ul),
+.diagnose__report :deep(ol) {
+  padding-left: 20px;
+}
+
+.diagnose__report :deep(code) {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  font-family: ui-monospace, monospace;
+}
 .workbench {
   --el-card-padding: 16px;
 

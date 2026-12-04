@@ -19,6 +19,8 @@ interface Props {
   image?: boolean;
   /** 占位提示 */
   placeholder?: string;
+  /** 大小上限（MB），默认 20；0 表示不限制 */
+  maxSizeMb?: number;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -26,7 +28,8 @@ const props = withDefaults(defineProps<Props>(), {
   recordId: 0,
   accept: '',
   image: false,
-  placeholder: ''
+  placeholder: '',
+  maxSizeMb: 20
 });
 
 const emit = defineEmits<{
@@ -51,11 +54,37 @@ function choose() {
   input.value?.click();
 }
 
+/** 扩展名白名单：accept 形如 `.png,.jpg,image/*`，通配类型交给浏览器 */
+function matchesAccept(name: string) {
+  const accept = String(props.accept ?? '').trim();
+  if (!accept) return true;
+  const ext = `.${name.split('.').pop()?.toLowerCase() ?? ''}`;
+  return accept
+    .split(',')
+    .map(item => item.trim().toLowerCase())
+    .filter(Boolean)
+    .some(item => item === ext || (item.endsWith('/*') && String(props.image)));
+}
+
+/** 上传前校验类型与大小，避免把超大文件推到后端 */
+function validate(file: File) {
+  if (props.maxSizeMb > 0 && file.size > props.maxSizeMb * 1024 * 1024) {
+    window.$message?.warning($t('page.form.uploadTooLarge', { size: props.maxSizeMb }));
+    return false;
+  }
+  if (!matchesAccept(file.name)) {
+    window.$message?.warning($t('page.form.uploadTypeRejected', { accept: props.accept }));
+    return false;
+  }
+  return true;
+}
+
 async function onChange(event: Event) {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
   target.value = '';
   if (!file) return;
+  if (!validate(file)) return;
 
   uploading.value = true;
   try {
@@ -95,6 +124,9 @@ function clear() {
       </div>
     </template>
     <ElInput :model-value="value" :placeholder="placeholder" class="flex-1" readonly />
+    <ElLink v-if="value && !image" :href="previewSrc" target="_blank" type="primary">
+      {{ $t('page.form.download') }}
+    </ElLink>
     <ElButton :loading="uploading" @click="choose">{{ $t('page.form.chooseFile') }}</ElButton>
     <ElButton v-if="value" text @click="clear">{{ $t('page.form.clear') }}</ElButton>
     <input ref="input" type="file" class="hidden" :accept="accept" @change="onChange" />

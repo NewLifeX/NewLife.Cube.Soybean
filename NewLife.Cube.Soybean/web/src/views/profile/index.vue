@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import type { UserInfo } from '@newlifex/cube';
+import type { BindsResult, UserBind, UserInfo } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { useAuthStore } from '@/store/modules/auth';
 import { getFieldValue } from '@/shared/field-lookup';
@@ -18,6 +18,9 @@ const saving = ref(false);
 const uploading = ref(false);
 const profile = ref<UserInfo | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
+const bindsLoading = ref(false);
+const binds = ref<BindsResult>({});
+const unbinding = ref('');
 
 const model = reactive({
   displayName: '',
@@ -40,6 +43,78 @@ const roleText = computed(() => {
   const roles = authStore.cubeInfo.roleName;
   return typeof roles === 'string' ? roles : '';
 });
+
+/** 账号信息：来自 /Auth/Info 的登录统计 */
+const accountInfo = computed(() => {
+  const info = authStore.cubeInfo;
+  return [
+    { label: $t('page.auth.accountName'), value: String(info.name ?? '') },
+    { label: $t('page.auth.accountRole'), value: roleText.value },
+    { label: $t('page.auth.onlineStatus'), value: info.online ? $t('page.auth.online') : $t('page.auth.offline') },
+    { label: $t('page.auth.loginCount'), value: info.logins === undefined ? '' : String(info.logins) },
+    { label: $t('page.auth.lastLogin'), value: formatTime(info.lastLogin) },
+    { label: $t('page.auth.lastLoginIp'), value: String(info.lastLoginIP ?? '') },
+    { label: $t('page.auth.registerTime'), value: formatTime(info.registerTime) }
+  ].filter(item => item.value);
+});
+
+function formatTime(value: unknown) {
+  if (value === null || value === undefined || value === '') return '';
+  const text = String(value);
+  if (/^0001-/.test(text)) return '';
+  return text.replace('T', ' ').slice(0, 19);
+}
+
+/** 已绑定的第三方平台 */
+const bindList = computed(() => (Array.isArray(binds.value.connects) ? binds.value.connects : []));
+
+/** 可绑定平台：未绑定的才提供绑定按钮 */
+const bindable = computed(() =>
+  (Array.isArray(binds.value.oAuthItems) ? binds.value.oAuthItems : []).filter(
+    item => !bindList.value.some(bind => bind.provider === item.name && bind.enable !== false)
+  )
+);
+
+async function loadBinds() {
+  bindsLoading.value = true;
+  try {
+    const res = await cubeApi.user.binds();
+    binds.value = (getFieldValue(res, 'data') ?? {}) as BindsResult;
+  } catch {
+    binds.value = {};
+  } finally {
+    bindsLoading.value = false;
+  }
+}
+
+/** 绑定：跳转 /Sso/Bind/{provider}，授权完成后回跳本页 */
+function bindProvider(provider?: string) {
+  if (!provider) return;
+  const base = String(import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+  window.open(`${base}/Sso/Bind/${encodeURIComponent(provider)}`, '_blank', 'noopener');
+  window.$message?.info($t('page.auth.bindHint'));
+}
+
+async function unbindProvider(bind: UserBind) {
+  if (!bind.provider) return;
+  try {
+    await ElMessageBox.confirm($t('page.auth.unbindConfirm', { name: bind.provider }), $t('common.warning'), {
+      type: 'warning'
+    });
+  } catch {
+    return;
+  }
+  unbinding.value = bind.provider;
+  try {
+    await cubeApi.user.unbind(bind.provider);
+    window.$message?.success($t('page.auth.unboundOk'));
+    await loadBinds();
+  } catch {
+    // 请求层已提示
+  } finally {
+    unbinding.value = '';
+  }
+}
 
 function fill(info: unknown) {
   if (!info) return;
@@ -110,6 +185,14 @@ async function handleAvatarChange(event: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (!file) return;
+  if (!/^image\//i.test(file.type)) {
+    window.$message?.warning($t('page.form.uploadTypeRejected', { accept: 'image/*' }));
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    window.$message?.warning($t('page.form.uploadTooLarge', { size: 5 }));
+    return;
+  }
 
   uploading.value = true;
   try {
@@ -131,7 +214,10 @@ async function handleAvatarChange(event: Event) {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  void load();
+  void loadBinds();
+});
 </script>
 
 <template>
@@ -191,6 +277,69 @@ onMounted(load);
         </ElFormItem>
       </ElForm>
     </ElCard>
+    <ElCard shadow="never" class="profile-card">
+      <template #header>{{ $t('page.auth.accountInfo') }}</template>
+      <ElDescriptions :column="2" border>
+        <ElDescriptionsItem v-for="item in accountInfo" :key="item.label" :label="item.label">
+          {{ item.value }}
+        </ElDescriptionsItem>
+      </ElDescriptions>
+    </ElCard>
+
+    <ElCard v-loading="bindsLoading" shadow="never" class="profile-card">
+      <template #header>
+        <div class="flex-y-center justify-between">
+          <span>{{ $t('page.auth.thirdParty') }}</span>
+          <ElButton size="small" text @click="loadBinds">{{ $t('common.refresh') }}</ElButton>
+        </div>
+      </template>
+      <p class="pb-12px text-12px text-[var(--el-text-color-secondary)]">{{ $t('page.auth.thirdPartyHint') }}</p>
+
+      <div v-if="bindList.length || bindable.length" class="bind-list">
+        <div v-for="bind in bindList" :key="bind.provider" class="bind-row">
+          <div class="flex-y-center gap-8px">
+            <ElAvatar :size="28" :src="bind.avatar || undefined">
+              <SvgIcon v-if="!bind.avatar" icon="mdi:link-variant" />
+            </ElAvatar>
+            <div>
+              <div class="text-14px font-500">{{ bind.provider }}</div>
+              <div class="text-12px text-[var(--el-text-color-secondary)]">
+                {{ bind.nickName || bind.createTime || '' }}
+              </div>
+            </div>
+          </div>
+          <div class="flex-y-center gap-8px">
+            <ElTag :type="bind.enable === false ? 'info' : 'success'" size="small" effect="plain">
+              {{ bind.enable === false ? $t('page.auth.bindNone') : $t('page.auth.bindStatus') }}
+            </ElTag>
+            <ElButton
+              v-if="bind.enable !== false"
+              size="small"
+              type="danger"
+              plain
+              :loading="unbinding === bind.provider"
+              @click="unbindProvider(bind)"
+            >
+              {{ $t('page.auth.unbind') }}
+            </ElButton>
+            <ElButton v-else size="small" @click="bindProvider(bind.provider)">
+              {{ $t('page.auth.bind') }}
+            </ElButton>
+          </div>
+        </div>
+
+        <div v-for="platform in bindable" :key="platform.name" class="bind-row">
+          <div class="flex-y-center gap-8px">
+            <ElAvatar :size="28" :src="platform.logo || undefined">
+              <SvgIcon v-if="!platform.logo" icon="mdi:account-key-outline" />
+            </ElAvatar>
+            <div class="text-14px font-500">{{ platform.nickName || platform.name }}</div>
+          </div>
+          <ElButton size="small" @click="bindProvider(platform.name)">{{ $t('page.auth.bind') }}</ElButton>
+        </div>
+      </div>
+      <ElEmpty v-else :description="$t('page.auth.bindEmpty')" :image-size="70" />
+    </ElCard>
   </div>
 </template>
 
@@ -244,5 +393,24 @@ onMounted(load);
 
 .profile-avatar:hover .profile-avatar__mask {
   opacity: 1;
+}
+
+/* 第三方绑定 */
+.bind-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.bind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.bind-row:last-child {
+  border-bottom: none;
 }
 </style>

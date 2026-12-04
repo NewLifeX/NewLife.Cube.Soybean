@@ -5,6 +5,7 @@ import { setupAppVersionNotification, setupDayjs, setupIconifyOffline, setupLoad
 import { setupStore } from './store';
 import { setupRouter } from './router';
 import { setupI18n } from './locales';
+import { installSkinPresets } from './shared/presets';
 import App from './App.vue';
 
 async function setupApp() {
@@ -15,6 +16,9 @@ async function setupApp() {
   setupIconifyOffline();
 
   setupDayjs();
+
+  // 页面呈现配置必须在首个列表页加载 /meta 之前注册
+  installSkinPresets();
 
   const app = createApp(App);
 

@@ -15,7 +15,17 @@ export function createRouteGuard(router: Router) {
     // 第三方登录回跳会在地址后附加 #token=xxx，写入令牌后去掉 hash 重新进入路由解析
     const ssoToken = consumeSsoHashToken(to);
     if (ssoToken) {
-      useAuthStore().applyToken(ssoToken);
+      const authStore = useAuthStore();
+      authStore.applyToken(ssoToken);
+
+      // 令牌对应的账号不存在/未绑定：清理令牌并带一次性参数进入注册页预填（A-06/A-07）
+      const ok = await authStore.getUserInfo();
+      if (!ok) {
+        localStg.remove('token');
+        localStg.remove('refreshToken');
+        return { path: '/login/register', query: { oauthToken: ssoToken }, replace: true, hash: '' };
+      }
+
       return { path: to.path, query: to.query, hash: '', replace: true };
     }
 
@@ -174,7 +184,8 @@ function consumeSsoHashToken(to: RouteLocationNormalized): string | null {
 function handleRouteSwitch(to: RouteLocationNormalized, from: RouteLocationNormalized) {
   // route with href
   if (to.meta.href) {
-    window.open(to.meta.href, '_blank');
+    if (to.meta.newWindow === false) window.location.href = to.meta.href;
+    else window.open(to.meta.href, '_blank', 'noopener');
 
     return { path: from.fullPath, replace: true, query: from.query, hash: to.hash };
   }

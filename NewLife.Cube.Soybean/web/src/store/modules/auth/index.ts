@@ -108,6 +108,9 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
       buttons: [] as string[]
     });
     Object.keys(cubeInfo).forEach(key => delete cubeInfo[key as keyof CubeUserInfo]);
+
+    // 站内信与用户绑定，登出时复位未读数与实时流
+    void import('../notify').then(({ useNotifyStore }) => useNotifyStore().reset());
   }
 
   /** Record the user ID of the previous login session Used to compare with the current user ID on next login */

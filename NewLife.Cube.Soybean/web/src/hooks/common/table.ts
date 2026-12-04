@@ -12,6 +12,13 @@ type RemoveReadonly<T> = {
   -readonly [key in keyof T]: T[key];
 };
 
+/** 分页状态：只取用到的字段，避免 Element Plus 2.14 全量 PaginationProps 触发 TS2589 深度实例化 */
+type PaginationState = Partial<
+  RemoveReadonly<
+    Pick<PaginationProps, 'currentPage' | 'pageSize' | 'total' | 'pageSizes' | 'pagerCount'> & PaginationEmits
+  >
+>;
+
 export type UseUITableOptions<ResponseData, ApiData, Pagination extends boolean> = Omit<
   UseTableOptions<ResponseData, ApiData, UI.TableColumn<ApiData>, Pagination>,
   'pagination' | 'getColumnChecks' | 'getColumns'
@@ -89,7 +96,7 @@ export function useUIPaginatedTable<ResponseData, ApiData>(options: UseUIPaginat
 
   const isMobile = computed(() => appStore.isMobile);
 
-  const pagination: Partial<RemoveReadonly<PaginationProps & PaginationEmits>> = reactive({
+  const pagination: PaginationState = reactive({
     currentPage: 1,
     pageSize: 10,
     total: 0,
@@ -106,11 +113,11 @@ export function useUIPaginatedTable<ResponseData, ApiData>(options: UseUIPaginat
       return true;
     },
     ...options.paginationProps
-  }) as PaginationProps;
+  } as PaginationState);
 
   // this is for mobile, if the system does not support mobile, you can use `pagination` directly
   const mobilePagination = computed(() => {
-    const p: Partial<RemoveReadonly<PaginationProps & PaginationEmits>> = {
+    const p: PaginationState = {
       ...pagination,
       pagerCount: isMobile.value ? 3 : 9
     };

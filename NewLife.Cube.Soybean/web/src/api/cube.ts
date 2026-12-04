@@ -1,6 +1,7 @@
 import { createCubeApi } from '@newlifex/cube';
 import type { UserInfo } from '@newlifex/cube';
 import { localStg } from '@/utils/storage';
+import { $t } from '@/locales';
 
 /**
  * 魔方 API 客户端
@@ -35,6 +36,14 @@ export const cubeApi = createCubeApi({
   onResponseError: info => {
     if (info.status === 401) return;
     const message = info.description ? `${info.message}\n${info.description}` : info.message;
+    if (info.status === 403) {
+      window.$message?.error($t('request.forbidden'));
+      return;
+    }
+    if (info.status === 429) {
+      window.$message?.error($t('request.tooManyRequests'));
+      return;
+    }
     window.$message?.error(message);
   }
 });

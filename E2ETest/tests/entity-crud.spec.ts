@@ -1,20 +1,32 @@
-import { expect, test } from '@playwright/test';
-import { deleteTestFields, fieldValue, searchKeyword, waitForRow } from './helpers';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { deleteRows, fieldValue, getEntityRows, nameField, searchKeyword, waitForRow } from './helpers';
 
-const pagePath = '/Test/TestField';
+const pagePath = '/Admin/Parameter';
 
 function uniqueName() {
   return `E2E_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-/** 未分类字段单独成组（基础信息），必填字段在“基本信息”页签，默认选中页签只有编号 */
-async function openBasicInfoTab(dialog: import('@playwright/test').Locator) {
-  const tab = dialog.locator('.el-tabs__item').filter({ hasText: /^基本信息$/ });
-  if (await tab.count()) await tab.first().click();
+/** 后端按字段分类拆页签：未分类字段归入“基础信息”，Category=扩展 的字段归入“扩展信息” */
+async function openTab(dialog: Locator, label: '基础信息' | '扩展信息') {
+  const tab = dialog.locator('.el-tabs__item').filter({ hasText: new RegExp(`^${label}$`) }).first();
+  if (await tab.count()) await tab.click();
 }
 
-function shortTextInput(dialog: import('@playwright/test').Locator) {
-  return dialog.locator('.el-form-item').filter({ hasText: '短文本' }).locator('input').first();
+/** 按表单项标签定位（标签文本位于项首，用锚定正则避免“名称/用户名称”之类误匹配） */
+function formItem(scope: Locator, label: string) {
+  return scope.locator('.el-form-item').filter({ hasText: new RegExp(`^${label}`) }).first();
+}
+
+/** 种类是 ParameterKinds 枚举下拉框，必填 */
+async function pickKind(page: Page, dialog: Locator) {
+  await formItem(dialog, '种类').locator('.el-select').first().click();
+  const option = page
+    .locator('.el-select-dropdown:visible .el-select-dropdown__item')
+    .filter({ hasText: /^普通$/ })
+    .first();
+  await expect(option).toBeVisible({ timeout: 10_000 });
+  await option.click();
 }
 
 test.describe('字段类型实体 CRUD', () => {
@@ -26,12 +38,17 @@ test.describe('字段类型实体 CRUD', () => {
       await page.goto(pagePath);
       await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
 
-      // 新增
+      // 新增（名称、种类必填，扩展字段 Ex1~Ex3 在后端元数据中为必填）
       await page.getByRole('button', { name: '新增' }).click();
       const dialog = page.locator('.el-dialog:visible');
       await expect(dialog.locator('.entity-form')).toBeVisible({ timeout: 20_000 });
-      await openBasicInfoTab(dialog);
-      await shortTextInput(dialog).fill(name);
+      await openTab(dialog, '基础信息');
+      await formItem(dialog, '名称').locator('input').first().fill(name);
+      await pickKind(page, dialog);
+      await openTab(dialog, '扩展信息');
+      for (const label of ['扩展1', '扩展2', '扩展3']) {
+        await formItem(dialog, label).locator('input').first().fill('0');
+      }
       await dialog.locator('.el-dialog__footer .el-button--primary').click();
       await expect(dialog).toBeHidden({ timeout: 30_000 });
 
@@ -50,15 +67,16 @@ test.describe('字段类型实体 CRUD', () => {
       await row.getByRole('button', { name: '编辑' }).click();
       const editDialog = page.locator('.el-dialog:visible');
       await expect(editDialog.locator('.entity-form')).toBeVisible({ timeout: 20_000 });
-      await openBasicInfoTab(editDialog);
-      await expect(shortTextInput(editDialog)).toHaveValue(name);
-      await shortTextInput(editDialog).fill(renamed);
+      await openTab(editDialog, '基础信息');
+      const nameInput = formItem(editDialog, '名称').locator('input').first();
+      await expect(nameInput).toHaveValue(name);
+      await nameInput.fill(renamed);
       await editDialog.locator('.el-dialog__footer .el-button--primary').click();
       await expect(editDialog).toBeHidden({ timeout: 30_000 });
 
       const updated = await waitForRow(page, renamed);
       expect(updated, '编辑后接口应能查到新名称').toBeTruthy();
-      expect(String(fieldValue(updated!, 'ShortText'))).toBe(renamed);
+      expect(String(fieldValue(updated!, nameField))).toBe(renamed);
 
       // 删除
       await page.reload();
@@ -83,19 +101,15 @@ test.describe('字段类型实体 CRUD', () => {
       await expect
         .poll(
           async () => {
-            const rows = await page.request.get(`/api/Test/TestField?pageIndex=1&pageSize=50&q=${encodeURIComponent(renamed)}`);
-            const body = await rows.json();
-            const data = fieldValue(body, 'data');
-            return (Array.isArray(data) ? data : []).some(
-              (item: Record<string, unknown>) => String(fieldValue(item, 'Id')) === String(id)
-            );
+            const rows = await getEntityRows(page, renamed);
+            return rows.some((item: Record<string, unknown>) => String(fieldValue(item, 'Id')) === String(id));
           },
           { timeout: 20_000 }
         )
         .toBe(false);
     } finally {
-      await deleteTestFields(page, name).catch(() => undefined);
-      await deleteTestFields(page, renamed).catch(() => undefined);
+      await deleteRows(page, name).catch(() => undefined);
+      await deleteRows(page, renamed).catch(() => undefined);
     }
   });
 
@@ -109,8 +123,9 @@ test.describe('字段类型实体 CRUD', () => {
 
     await dialog.locator('.el-dialog__footer .el-button--primary').click();
 
-    const error = dialog.locator('.el-form-item__error').filter({ hasText: '短文本' });
-    await expect(error).toBeVisible({ timeout: 10_000 });
+    // 名称、种类均必填，校验失败后自动切到首个错误字段所在页签
+    await expect(dialog.locator('.el-form-item__error').filter({ hasText: '名称' })).toBeVisible({ timeout: 10_000 });
+    await expect(dialog.locator('.el-form-item__error').filter({ hasText: '种类' })).toBeVisible();
     await expect(dialog).toBeVisible();
 
     await dialog.locator('.el-dialog__footer .el-button').first().click();

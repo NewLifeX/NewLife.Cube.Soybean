@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { PageMeta, UserInfo } from '@newlifex/cube';
+import { hasPermissionAction, parsePermissionString } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { getFieldValue } from '@/shared/field-lookup';
 import { relationQuery, resolveUserCard, USER_CARD_TITLES } from '@/shared/user-card';
@@ -64,6 +65,83 @@ const roles = computed(() =>
 const department = computed(() => String(getFieldValue(detail.value, 'DepartmentName') ?? ''));
 
 const isSelf = computed(() => String(authStore.cubeInfo.id ?? '') === userId.value);
+
+/** 用户角色分配：主角色 + 角色组（H-03） */
+const roleDialogVisible = ref(false);
+const roleLoading = ref(false);
+const roleSaving = ref(false);
+const roleOptions = ref<Array<{ id: number; name: string; enable: boolean }>>([]);
+const primaryRoleId = ref<number | null>(null);
+const groupRoleIds = ref<number[]>([]);
+
+/** 是否有用户修改权限：优先按菜单权限位判定，无法判定时按系统管理员 */
+const canAssignRole = computed(() => {
+  const setting = meta.value?.setting;
+  const allowed = hasPermissionAction(
+    parsePermissionString(authStore.cubeInfo.permission),
+    setting?.menuId,
+    setting?.requiredPermissions?.update ?? 4
+  );
+  return allowed ?? authStore.cubeInfo.isSystemAdmin === true;
+});
+
+function splitRoleIds(value: unknown): number[] {
+  if (Array.isArray(value)) return value.map(Number).filter(id => Number.isFinite(id) && id > 0);
+  return String(value ?? '')
+    .split(',')
+    .map(item => Number(item.trim()))
+    .filter(id => Number.isFinite(id) && id > 0);
+}
+
+async function loadRoles() {
+  roleLoading.value = true;
+  try {
+    const res = await cubeApi.page.getList<Record<string, unknown>>('/Admin/Role', {
+      pageIndex: 1,
+      pageSize: 1000
+    });
+    const rows = getFieldValue(res, 'data');
+    roleOptions.value = (Array.isArray(rows) ? rows : [])
+      .map(row => ({
+        id: Number(getFieldValue(row, 'id') ?? 0),
+        name: String(getFieldValue(row, 'name') ?? ''),
+        enable: getFieldValue(row, 'enable') !== false
+      }))
+      .filter(item => item.id > 0);
+  } catch {
+    roleOptions.value = [];
+  } finally {
+    roleLoading.value = false;
+  }
+}
+
+async function openRoleDialog() {
+  primaryRoleId.value = Number(getFieldValue(detail.value, 'RoleId') ?? 0) || null;
+  groupRoleIds.value = splitRoleIds(getFieldValue(detail.value, 'RoleIds'));
+  roleDialogVisible.value = true;
+  if (!roleOptions.value.length) await loadRoles();
+}
+
+async function saveRoles() {
+  roleSaving.value = true;
+  try {
+    await cubeApi.page.update(
+      '/Admin/User',
+      {
+        roleId: primaryRoleId.value ?? 0,
+        roleIds: groupRoleIds.value.join(',')
+      },
+      userId.value
+    );
+    ElMessage.success($t('common.modifySuccess'));
+    roleDialogVisible.value = false;
+    await load();
+  } catch {
+    ElMessage.error($t('page.list.toolbarFailed'));
+  } finally {
+    roleSaving.value = false;
+  }
+}
 
 /** 基本信息：按 detail 字段渲染，隐藏头像与空值 */
 const basicItems = computed(() => {
@@ -181,6 +259,10 @@ onMounted(load);
             {{ $t('page.userDetail.back') }}
           </ElButton>
           <div class="flex-1" />
+          <ElButton v-if="canAssignRole" @click="openRoleDialog">
+            <SvgIcon icon="mdi:account-cog-outline" class="mr-4px" />
+            {{ $t('page.auth.accountRole') }}
+          </ElButton>
           <ElButton v-if="isSelf" @click="router.push('/profile')">{{ $t('page.userDetail.profile') }}</ElButton>
           <ElButton v-if="isSelf" @click="router.push('/profile/security')">{{ $t('page.userDetail.security') }}</ElButton>
         </div>
@@ -257,6 +339,30 @@ onMounted(load);
         </ElTabs>
       </ElCard>
     </template>
+
+    <ElDialog v-model="roleDialogVisible" :title="$t('page.auth.accountRole')" width="480px">
+      <ElForm v-loading="roleLoading" label-width="100px">
+        <ElFormItem :label="$t('page.auth.accountRole')">
+          <ElSelect v-model="primaryRoleId" clearable filterable class="w-full">
+            <ElOption
+              v-for="role in roleOptions"
+              :key="role.id"
+              :label="role.name + (role.enable ? '' : '（停用）')"
+              :value="role.id"
+            />
+          </ElSelect>
+        </ElFormItem>
+        <ElFormItem :label="$t('page.auth.roleGroup')">
+          <ElSelect v-model="groupRoleIds" multiple collapse-tags filterable class="w-full">
+            <ElOption v-for="role in roleOptions" :key="role.id" :label="role.name" :value="role.id" />
+          </ElSelect>
+        </ElFormItem>
+      </ElForm>
+      <template #footer>
+        <ElButton @click="roleDialogVisible = false">{{ $t('common.cancel') }}</ElButton>
+        <ElButton type="primary" :loading="roleSaving" @click="saveRoles">{{ $t('page.auth.save') }}</ElButton>
+      </template>
+    </ElDialog>
   </div>
 </template>
 

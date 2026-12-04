@@ -1,7 +1,10 @@
 import { expect, type Page } from '@playwright/test';
 
-/** 字段类型全覆盖实体：字段少、必填项明确，适合走完整 CRUD */
-export const entityPath = '/api/Test/TestField';
+/** 字典参数实体：必填项少（名称/种类），后端真实存在，适合走完整 CRUD */
+export const entityPath = '/api/Admin/Parameter';
+
+/** 用例数据的主显示字段 */
+export const nameField = 'Name';
 
 /** 后端 JSON 大小写随序列化配置变化：先精确匹配，找不到再按不区分大小写取值 */
 export function fieldValue(row: Record<string, unknown>, name: string) {
@@ -14,7 +17,7 @@ export function fieldValue(row: Record<string, unknown>, name: string) {
   return key ? row[key] : undefined;
 }
 
-export async function getTestFieldRows(page: Page, keyword?: string) {
+export async function getEntityRows(page: Page, keyword?: string) {
   const query = new URLSearchParams({ pageIndex: '1', pageSize: '50' });
   if (keyword) query.set('q', keyword);
 
@@ -30,11 +33,11 @@ export async function getTestFieldRows(page: Page, keyword?: string) {
   return (Array.isArray(data) ? data : []) as Record<string, unknown>[];
 }
 
-/** 按 ShortText 精确轮询：实体缓存可能滞后，不能用「查到任意一行」判定成功 */
+/** 按主显示字段精确轮询：实体缓存可能滞后，不能用「查到任意一行」判定成功 */
 export async function waitForRow(page: Page, name: string) {
   for (let i = 0; i < 40; i++) {
-    const rows = await getTestFieldRows(page, name);
-    const hit = rows.find(row => String(fieldValue(row, 'ShortText') ?? '') === name);
+    const rows = await getEntityRows(page, name);
+    const hit = rows.find(row => String(fieldValue(row, nameField) ?? '') === name);
     if (hit) return hit;
     await page.waitForTimeout(250);
   }
@@ -43,8 +46,8 @@ export async function waitForRow(page: Page, name: string) {
 }
 
 /** 测试数据自建自清：按前缀删除本次用例创建的记录 */
-export async function deleteTestFields(page: Page, name: string) {
-  const rows = await getTestFieldRows(page, name);
+export async function deleteRows(page: Page, name: string) {
+  const rows = await getEntityRows(page, name);
   for (const row of rows) {
     const id = fieldValue(row, 'Id');
     if (id !== undefined && id !== null && id !== '') await page.request.delete(`${entityPath}/${id}`);

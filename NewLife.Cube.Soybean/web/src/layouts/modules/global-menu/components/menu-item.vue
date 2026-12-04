@@ -9,7 +9,7 @@ const hasChildren = item.children && item.children.length > 0;
 </script>
 
 <template>
-  <ElSubMenu v-if="hasChildren" :index="item.key">
+  <ElSubMenu v-if="hasChildren" :index="item.key" :data-menu-icon="item.iconName">
     <template #title>
       <ElIcon>
         <component :is="item.icon" />
@@ -18,7 +18,7 @@ const hasChildren = item.children && item.children.length > 0;
     </template>
     <MenuItem v-for="child in item.children" :key="child.key" :item="child" :index="child.key"></MenuItem>
   </ElSubMenu>
-  <ElMenuItem v-else>
+  <ElMenuItem v-else :index="item.key" :data-menu-icon="item.iconName">
     <ElIcon>
       <component :is="item.icon" />
     </ElIcon>

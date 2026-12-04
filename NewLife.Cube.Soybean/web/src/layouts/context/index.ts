@@ -1,5 +1,5 @@
 import { computed, nextTick, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useContext } from '@sa/hooks';
 import type { RouteKey } from '@elegant-router/types';
 import { useRouteStore } from '@/store/modules/route';
@@ -69,6 +69,8 @@ function useMixMenu() {
 
 export function useMenu() {
   const route = useRoute();
+  const router = useRouter();
+  const routeStore = useRouteStore();
   const { routerPushByKeyWithMetaQuery } = useRouterPush();
 
   const selectedKey = computed(() => {
@@ -89,8 +91,35 @@ export function useMenu() {
     }
   );
 
+  /** 在菜单树中查找菜单项（用于 external/newWindow 判定） */
+  function findMenuByKey(menus: App.Global.Menu[], key: string): App.Global.Menu | undefined {
+    for (const menu of menus) {
+      if (menu.key === key) return menu;
+      const hit = menu.children ? findMenuByKey(menu.children, key) : undefined;
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+
   function handleSelect(key: RouteKey) {
     selectedKeyDummy.value = key;
+
+    const target = findMenuByKey(routeStore.menus, key);
+
+    // 外部链接：直接打开，不进入 SPA 路由
+    if (target?.href) {
+      if (target.newWindow === false) window.location.href = target.href;
+      else window.open(target.href, '_blank', 'noopener');
+      selectedKeyDummy.value = selectedKey.value;
+      return;
+    }
+
+    // 站内菜单勾选“新窗口打开”
+    if (target?.newWindow) {
+      window.open(router.resolve({ name: key }).href, '_blank', 'noopener');
+      selectedKeyDummy.value = selectedKey.value;
+      return;
+    }
 
     routerPushByKeyWithMetaQuery(key);
 

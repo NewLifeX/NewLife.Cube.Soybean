@@ -9,9 +9,9 @@ interface PageCase {
 /** 菜单中已配置且后端可用的页面（2026-12 快照） */
 const pages: PageCase[] = [
   { path: '/workbench', ready: '.workbench' },
-  { path: '/Test/TestField', ready: '.entity-list' },
-  { path: '/School/Class', ready: '.entity-list' },
-  { path: '/School/Student', ready: '.entity-list' },
+  { path: '/Admin/Parameter', ready: '.entity-list' },
+  { path: '/Admin/SmsConfig', ready: '.settings-page' },
+  { path: '/Admin/MailConfig', ready: '.settings-page' },
   { path: '/Admin/User', ready: '.entity-list' },
   { path: '/Admin/Role', ready: '.entity-list' },
   { path: '/Admin/Department', ready: '.entity-list' },

@@ -4,20 +4,24 @@ import { useRoute, useRouter } from 'vue-router';
 import type { TableInstance } from 'element-plus';
 import { usePageLogic } from '@newlifex/cube/pinia';
 import { resolveColumnAlign, resolveColumnWidth } from '@newlifex/cube';
-import type { FieldMapping, ToolbarItem } from '@newlifex/cube';
-import { EXPORT_FORMATS, resolveUrl } from '@newlifex/cube';
+import type { FieldError, FieldMapping, ToolbarItem } from '@newlifex/cube';
+import { ApiError, EXPORT_FORMATS, resolveUrl } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
 import { findFieldKey, getFieldValue, keepFieldKey } from '@/shared/field-lookup';
 import { useAuthStore } from '@/store/modules/auth';
 import { resolveIconName } from '@/utils/icon';
 import {
+  columnFixedOf,
   mergeColumnPrefs,
   moveColumn,
   parseColumnPrefs,
   serializeColumnPrefs,
+  setColumnFixed,
   setColumnVisible
 } from '@/shared/column-prefs';
+import { cellClassList, normalizeColor, resolveCellColor, resolveRowStyle } from '@/shared/cell-style';
+import { getCellRenderer, getToolbarRenderer } from '@/shared/renderers';
 import { resolvePageUrl } from '@/shared/query';
 import {
   buildSearchControl,
@@ -100,6 +104,9 @@ const enableRowDoubleClick = computed(() => page.pageSetting.value?.enableTableD
 const showFooter = computed(() => page.pageSetting.value?.enableFooter !== false);
 
 const errorMessage = ref('');
+/** /meta 不存在（接口型控制器）：显示降级说明页，不白屏、不 404 */
+const metaUnavailable = ref(false);
+const metaError = ref('');
 const searchParams = ref<Record<string, unknown>>({ ...props.baseQuery });
 const sortParams = ref<Record<string, unknown>>({});
 
@@ -192,6 +199,63 @@ function resetColumnSetting() {
   columnPrefs.value = { order: [], hidden: [] };
 }
 
+/** 当前列的固定方向：用户偏好优先，其次元数据 */
+function fixedOf(field: FieldMapping): 'left' | 'right' | undefined {
+  return columnFixedOf(columnPrefs.value, field.field.name) ?? field.field.fixed;
+}
+
+function changeColumnFixed(field: FieldMapping, value: unknown) {
+  const next = value === 'left' || value === 'right' ? value : '';
+  columnPrefs.value = setColumnFixed(columnPrefs.value, field.field.name, next);
+}
+
+/* ---------------- 单元格样式 ---------------- */
+
+/** 彩色文字：props.color / props.colors 按值着色 */
+function cellColor(field: FieldMapping, row: Record<string, unknown>) {
+  return resolveCellColor(field.field, getRowValue(row, field.field.name));
+}
+
+function cellClasses(field: FieldMapping) {
+  return cellClassList(field.field);
+}
+
+/** 行底色：props.rowColor / props.rowColorField */
+function rowStyle({ row }: { row: Record<string, unknown> }) {
+  return resolveRowStyle(
+    listFields.value.map(item => item.field),
+    row
+  );
+}
+
+/** 已注册的单元格渲染器（field.view）；未注册返回空 */
+function customCell(field: FieldMapping, row: Record<string, unknown>) {
+  const renderer = getCellRenderer(field.field.view);
+  if (!renderer) return null;
+  return renderer(field.field, row);
+}
+
+function customCellText(field: FieldMapping, row: Record<string, unknown>) {
+  const result = customCell(field, row);
+  if (result === null || result === undefined) return '';
+  return typeof result === 'string' ? result : result.text;
+}
+
+function customCellLink(field: FieldMapping, row: Record<string, unknown>) {
+  const result = customCell(field, row);
+  return result && typeof result === 'object' ? result.link || '' : '';
+}
+
+function customCellColor(field: FieldMapping, row: Record<string, unknown>) {
+  const result = customCell(field, row);
+  return result && typeof result === 'object' ? normalizeColor(result.color) : '';
+}
+
+function customCellTarget(field: FieldMapping, row: Record<string, unknown>) {
+  const result = customCell(field, row);
+  return result && typeof result === 'object' ? result.target : undefined;
+}
+
 /* ---------------- 表格 ---------------- */
 
 function rowKey(row: Record<string, unknown>) {
@@ -248,8 +312,13 @@ function handleCellLinkClick(event: MouseEvent, field: FieldMapping, row: Record
 
 /** 行内动作链接（如 CronJob 的立即执行）：请求后刷新列表 */
 async function runCellAction(field: FieldMapping, row: Record<string, unknown>) {
+  // 动作名取链接路径最后一段（/Cube/CronJob/ExecuteNow?id={Id} → ExecuteNow），
+  // 字段名只是展示列名（如 Execute），不能当作后端动作
+  const href = String(field.field.url ?? '');
+  const path = href.split('?')[0].replace(/\/+$/, '');
+  const action = path.split('/').pop() || field.field.name;
   try {
-    await cubeApi.page.postAction(props.type, field.field.name, { id: rowKey(row) });
+    await cubeApi.page.postAction(props.type, action, { id: rowKey(row) });
     ElMessage.success($t('common.updateSuccess'));
     await loadData();
   } catch {
@@ -310,6 +379,59 @@ const statText = computed(() => {
     .join('　');
 });
 
+/** 统计行：优先使用后端 stat；后端未下发时按当前页数值列求和（页面级合计） */
+const pageStat = computed<Record<string, unknown> | null>(() => {
+  if (statData.value) return statData.value;
+  const rows = tableData.value;
+  if (!rows.length) return null;
+
+  const result: Record<string, unknown> = {};
+  for (const item of listFields.value) {
+    const field = item.field;
+    if (field.virtual) continue;
+    const typeName = (field.typeName || '').toLowerCase();
+    const itemType = (field.itemType || '').toLowerCase();
+    const numeric =
+      ['int16', 'int32', 'int64', 'byte', 'decimal', 'double', 'single', 'float'].includes(typeName) ||
+      ['percent', 'money', 'decimal', 'gmk', 'integer'].some(flag => itemType.includes(flag));
+    if (!numeric) continue;
+
+    let sum = 0;
+    let hasValue = false;
+    for (const row of rows) {
+      const value = Number(getRowValue(row, field.name));
+      if (!Number.isFinite(value)) continue;
+      sum += value;
+      hasValue = true;
+    }
+    if (hasValue) result[field.name] = sum;
+  }
+  return Object.keys(result).length ? result : null;
+});
+
+/** 统计行来源：后端 stat 或当前页合计 */
+const statFromServer = computed(() => Boolean(statData.value));
+
+/** 统计行：与表格同列格式，主键列显示“总计” */
+const showStatRow = computed(
+  () => showFooter.value && Boolean(pageStat.value) && !treeDisplay.value && !errorMessage.value && !metaUnavailable.value
+);
+
+function summaryMethod({ columns }: { columns: Array<{ property?: string }> }) {
+  const stat = pageStat.value;
+  if (!stat) return columns.map(() => '');
+  return columns.map(column => {
+    const name = column.property || '';
+    if (!name) return '';
+    if (name.toLowerCase() === (page.pkField.value || 'id').toLowerCase()) return $t('page.list.statTotal');
+    const field = listFields.value.find(item => item.field.name.toLowerCase() === name.toLowerCase());
+    if (!field) return '';
+    const value = getRowValue(stat, field.field.name);
+    if (value === undefined || value === null || value === '') return '';
+    return formatCell(field.field, stat);
+  });
+}
+
 /* ---------------- 数据加载 ---------------- */
 
 async function loadData() {
@@ -342,6 +464,8 @@ function applyInitialSort() {
 
 async function reload() {
   errorMessage.value = '';
+  metaUnavailable.value = false;
+  metaError.value = '';
   try {
     await page.loadFields();
     // 后端树形列表一次取全量，分页会裁掉父节点导致树不完整；前端树形展示保留分页
@@ -349,9 +473,26 @@ async function reload() {
     applyInitialSort();
     await loadData();
   } catch (error) {
-    errorMessage.value = error instanceof Error ? error.message : String(error);
+    const status = (error as { response?: { status?: number } })?.response?.status;
+    const message = error instanceof Error ? error.message : String(error);
+    // 接口型控制器没有 /meta：降级为说明页（H-07），不显示“加载失败”让用户无路可走
+    if (status === 404 || /\/meta|meta.*not|not found/i.test(message)) {
+      metaUnavailable.value = true;
+      metaError.value = message;
+      return;
+    }
+    errorMessage.value = message;
   }
 }
+
+/** 降级页展示的接口清单 */
+const fallbackEndpoints = computed(() => [
+  `GET ${props.type}/meta`,
+  `GET ${props.type}`,
+  `GET ${props.type}/{id}`,
+  `GET ${props.type}/export`,
+  `POST ${props.type}/import`
+]);
 
 function handleSearch(params: Record<string, unknown>) {
   searchParams.value = params;
@@ -365,7 +506,7 @@ function handleReset() {
   loadData();
 }
 
-function handleSortChange({ prop, order }: { prop: string; order: 'ascending' | 'descending' | null }) {
+function handleSortChange({ prop, order }: { prop: string | null; order: 'ascending' | 'descending' | null }) {
   sortParams.value = prop && order ? { sort: prop, desc: order === 'descending' } : {};
   page.setPagination(1);
   loadData();
@@ -465,6 +606,8 @@ const selectedRows = ref<Record<string, unknown>[]>([]);
 const formVisible = ref(false);
 const formMode = ref<'add' | 'edit' | 'view'>('add');
 const formRecord = ref<Record<string, unknown> | null>(null);
+/** 提交失败时后端返回的字段级错误，回填到弹窗 */
+const formFieldErrors = ref<FieldError[]>([]);
 
 /** 查看模式优先使用后端下发的详情字段，未声明时退回编辑字段 */
 const formFields = computed(() => {
@@ -487,6 +630,7 @@ function handleSelectionChange(rows: Record<string, unknown>[]) {
 function openAdd() {
   formMode.value = 'add';
   formRecord.value = null;
+  formFieldErrors.value = [];
   formVisible.value = true;
 }
 
@@ -499,6 +643,7 @@ async function openEdit(row: Record<string, unknown>) {
   }
   formMode.value = 'edit';
   formRecord.value = record;
+  formFieldErrors.value = [];
   formVisible.value = true;
 }
 
@@ -512,6 +657,7 @@ async function openView(row: Record<string, unknown>) {
   }
   formMode.value = 'view';
   formRecord.value = record;
+  formFieldErrors.value = [];
   formVisible.value = true;
 }
 
@@ -530,9 +676,14 @@ async function handleFormSubmit(data: Record<string, unknown>) {
       await page.update(data);
       ElMessage.success($t('common.modifySuccess'));
     }
+    formFieldErrors.value = [];
     formVisible.value = false;
     await loadData();
   } catch (error) {
+    // 后端字段级错误回填弹窗，其余错误由请求层统一提示
+    if (error instanceof ApiError && error.fieldErrors?.length) {
+      formFieldErrors.value = error.fieldErrors;
+    }
     ElMessage.error(errorText(error));
   }
 }
@@ -583,6 +734,82 @@ async function handleBatchDelete() {
   }
 }
 
+/** 批量启用/停用：后端 EnableSelect/DisableSelect 接收 keys 主键集合 */
+async function handleBatchEnable(enable: boolean) {
+  const keys = selectedKeys.value;
+  if (!keys.length) return;
+  try {
+    // 后端按逗号串解析 keys（查询串/表单/JSON 均可），数组会被当成单个值忽略
+    await cubeApi.page.postAction(props.type, enable ? 'enableSelect' : 'disableSelect', {
+      keys: keys.map(String).join(','),
+    });
+    ElMessage.success($t(enable ? 'page.list.enableSuccess' : 'page.list.disableSuccess'));
+    tableRef.value?.clearSelection();
+    await loadData();
+  } catch (error) {
+    ElMessage.error(errorText(error));
+  }
+}
+
+/** 当前查询条件（去掉分页/排序），用于“删除全部”和开发工具 */
+const currentConditions = computed(() => {
+  const params: Record<string, unknown> = {};
+  const merged = { ...props.baseQuery, ...searchParams.value };
+  Object.entries(merged).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === '' || key === 'sort' || key === 'desc') return;
+    if (Array.isArray(value) && !value.length) return;
+    params[key] = value;
+  });
+  return params;
+});
+
+const hasConditions = computed(() => Object.keys(currentConditions.value).length > 0);
+
+/** 删除全部：按当前查询条件删除，后端拒绝无条件的全表删除 */
+async function handleDeleteAll() {
+  if (!hasConditions.value) {
+    ElMessage.warning($t('page.list.deleteAllNeedQuery'));
+    return;
+  }
+  try {
+    await ElMessageBox.confirm($t('page.list.deleteAllConfirm'), $t('common.warning'), { type: 'warning' });
+  } catch {
+    return;
+  }
+  try {
+    await cubeApi.page.deleteAll(props.type, currentConditions.value);
+    ElMessage.success($t('common.deleteSuccess'));
+    page.setPagination(1);
+    await loadData();
+  } catch (error) {
+    ElMessage.error(errorText(error));
+  }
+}
+
+/** 软删除恢复：列表里出现 Deleted=true 的行时提供恢复入口 */
+const hasDeleteField = computed(() =>
+  listFields.value.some(field => /^(deleted|isdelete|isdeleted)$/i.test(field.field.name))
+);
+
+function isDeletedRow(row: Record<string, unknown>) {
+  return hasDeleteField.value && Boolean(getRowValue(row, 'Deleted') ?? getRowValue(row, 'IsDelete') ?? false);
+}
+
+async function handleRestore(row: Record<string, unknown>) {
+  try {
+    await ElMessageBox.confirm($t('page.list.restoreConfirm'), $t('common.warning'), { type: 'warning' });
+  } catch {
+    return;
+  }
+  try {
+    await cubeApi.page.restore(props.type, rowKey(row));
+    ElMessage.success($t('page.list.restoreSuccess'));
+    await loadData();
+  } catch (error) {
+    ElMessage.error(errorText(error));
+  }
+}
+
 const EXPORT_EXTENSIONS: Record<string, string> = {
   Excel: 'xlsx',
   Csv: 'csv',
@@ -594,7 +821,15 @@ const EXPORT_EXTENSIONS: Record<string, string> = {
 /** 导出：带 Authorization 请求 blob，再触发浏览器下载（window.open 不会带令牌头） */
 async function handleExport(format: string) {
   try {
-    const url = page.getExportUrl(format);
+    const base = page.getExportUrl(format);
+    // 导出携带当前查询条件，保证导出内容与列表筛选一致
+    const query = new URLSearchParams();
+    Object.entries(currentConditions.value).forEach(([key, value]) => {
+      if (value === null || value === undefined || value === '') return;
+      query.set(key, Array.isArray(value) ? value.join(',') : String(value));
+    });
+    const text = query.toString();
+    const url = text ? `${base}${base.includes('?') ? '&' : '?'}${text}` : base;
     const res = await cubeApi.client.get<Blob>(url, { responseType: 'blob' });
     const blob = res.data instanceof Blob ? res.data : new Blob([res.data as unknown as BlobPart]);
     const objectUrl = window.URL.createObjectURL(blob);
@@ -612,14 +847,108 @@ async function handleExport(format: string) {
 
 /* ---------------- 高级：导入 ---------------- */
 
+/** 支持的文件类型：Excel/Csv/Json/Zip，后端 Import 按扩展名自动识别 */
+const IMPORT_ACCEPT = '.xls,.xlsx,.csv,.json,.zip';
+
 const importInput = ref<HTMLInputElement | null>(null);
+
+/** 导入结果弹窗：汇总 + 逐行失败明细（后端 C-07） */
+const importResult = ref<{
+  visible: boolean;
+  fileName: string;
+  success: boolean;
+  message: string;
+  total: number;
+  successCount: number;
+  invalidCount: number;
+  failedCount: number;
+  errors: Array<{ key: string; row: number; rowLabel: string; sheet: string; message: string }>;
+}>({
+  visible: false,
+  fileName: '',
+  success: false,
+  message: '',
+  total: 0,
+  successCount: 0,
+  invalidCount: 0,
+  failedCount: 0,
+  errors: []
+});
+
+const importSummary = computed(() => [
+  { key: 'total', label: $t('page.list.importTotal'), value: importResult.value.total, tone: '' },
+  { key: 'success', label: $t('page.list.importSuccessRows'), value: importResult.value.successCount, tone: 'is-success' },
+  { key: 'invalid', label: $t('page.list.importInvalid'), value: importResult.value.invalidCount, tone: 'is-invalid' },
+  { key: 'failed', label: $t('page.list.importFailedRows'), value: importResult.value.failedCount, tone: 'is-failed' }
+]);
+
+/** 归一化后端导入报告，缺失字段按 0/空处理，兼容旧版只回 message 的响应 */
+function normalizeImportReport(data: unknown) {
+  const source = (data ?? {}) as Record<string, unknown>;
+  const raw = Array.isArray(source.errors) ? (source.errors as Array<Record<string, unknown>>) : [];
+  const errors = raw.map((item, index) => {
+    const row = Number(item.row ?? 0) || 0;
+    return {
+      key: String(index),
+      row,
+      rowLabel: row > 0 ? String(row) : $t('page.list.importBatch'),
+      sheet: item.sheet == null ? '' : String(item.sheet),
+      message: String(item.message ?? '')
+    };
+  });
+  return {
+    total: Number(source.total ?? 0) || 0,
+    successCount: Number(source.success ?? 0) || 0,
+    invalidCount: Number(source.invalid ?? 0) || 0,
+    failedCount: Number(source.failed ?? errors.length) || 0,
+    errors
+  };
+}
+
+/** 单元格转 Csv：含逗号/引号/换行时加引号并转义 */
+function csvCellValue(value: unknown): string {
+  const text = String(value ?? '');
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** 下载失败行 Csv（带 BOM，便于 Excel 打开） */
+function downloadImportErrors() {
+  const errors = importResult.value.errors;
+  if (!errors.length) return;
+  const header = [$t('page.list.importRow'), $t('page.list.importSheet'), $t('page.list.importReason')]
+    .map(csvCellValue)
+    .join(',');
+  const lines = errors.map(item => [item.row, item.sheet, item.message].map(csvCellValue).join(','));
+  const blob = new Blob([`\uFEFF${[header, ...lines].join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+  const name = importResult.value.fileName.replace(/\.[^.]+$/, '') || 'import';
+  downloadBlob(blob, `${name}_errors.csv`);
+}
+
+function openImport() {
+  importInput.value?.click();
+}
 
 function handleAdvancedCommand(command: string) {
   if (command === 'import') {
-    importInput.value?.click();
+    openImport();
     return;
   }
-  handleExport(command);
+  if (command === 'deleteAll') {
+    void handleDeleteAll();
+    return;
+  }
+  if (command === 'developBackup' || command === 'developBackupExport' || command === 'developRestore' || command === 'developClear') {
+    // 命令名与后端 act 不是简单去前缀：备份导出对应 BackupAndExport
+    const acts = {
+      developBackup: 'Backup',
+      developBackupExport: 'BackupAndExport',
+      developRestore: 'Restore',
+      developClear: 'Clear',
+    } as const;
+    void runDevelop(acts[command]);
+    return;
+  }
+  void handleExport(command);
 }
 
 async function handleImportChange(event: Event) {
@@ -628,13 +957,121 @@ async function handleImportChange(event: Event) {
   // 清空选择，允许再次导入同一文件
   input.value = '';
   if (!file) return;
+
+  const ext = `.${file.name.split('.').pop()?.toLowerCase() || ''}`;
+  if (!IMPORT_ACCEPT.split(',').includes(ext)) {
+    ElMessage.warning($t('page.list.importUnsupported'));
+    return;
+  }
+
   try {
     const res = await page.importFile(file);
-    ElMessage.success(res.message || $t('page.list.importSuccess'));
+    const message = res.message || $t('page.list.importSuccess');
+    const report = normalizeImportReport(res.data);
+    importResult.value = {
+      visible: true,
+      fileName: file.name,
+      success: true,
+      message,
+      ...report
+    };
     page.setPagination(1);
     await loadData();
   } catch (error) {
-    ElMessage.error(errorText(error));
+    importResult.value = {
+      visible: true,
+      fileName: file.name,
+      success: false,
+      message: errorText(error) || $t('page.list.importFailed'),
+      total: 0,
+      successCount: 0,
+      invalidCount: 0,
+      failedCount: 0,
+      errors: []
+    };
+  }
+}
+
+/* ---------------- 高级：开发工具（备份/恢复/清空） ---------------- */
+
+/** 开发工具：后端 SysConfig.Develop + 系统管理员双开关 */
+const showDevelop = computed(
+  () => page.pageSetting.value?.develop === true && page.pageSetting.value?.isSystem === true && !props.embedded
+);
+
+/** 清空表只在无查询条件且列表有数据时可用，避免误删筛选后的数据 */
+const canClearTable = computed(() => showDevelop.value && !hasConditions.value && pagination.totalCount > 0);
+
+function downloadBlob(blob: Blob, fileName: string) {
+  const objectUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.URL.revokeObjectURL(objectUrl);
+}
+
+async function runDevelop(act: 'Backup' | 'BackupAndExport' | 'Restore' | 'Clear') {
+  if (!showDevelop.value) return;
+
+  // 备份与备份导出同样属于开发工具，执行前必须二次确认
+  if (act === 'Backup' || act === 'BackupAndExport') {
+    try {
+      await ElMessageBox.confirm($t('page.list.developBackupConfirm'), $t('common.warning'), { type: 'warning' });
+    } catch {
+      return;
+    }
+  }
+
+  if (act === 'Restore') {
+    try {
+      await ElMessageBox.confirm($t('page.list.developRestoreConfirm'), $t('common.warning'), { type: 'warning' });
+    } catch {
+      return;
+    }
+  }
+
+  if (act === 'Clear') {
+    if (!canClearTable.value) {
+      ElMessage.warning($t('page.list.developOnlyDev'));
+      return;
+    }
+    const name = entity.value?.name || props.type.split('/').pop() || '';
+    try {
+      await ElMessageBox.prompt($t('page.list.developClearConfirm', { name }), $t('page.list.developClearTitle'), {
+        type: 'warning',
+        inputPlaceholder: name,
+        inputValidator: value => value === name
+      });
+    } catch {
+      return;
+    }
+  }
+
+  try {
+    if (act === 'BackupAndExport') {
+      const res = await cubeApi.client.get<Blob>(`${props.type}/Develop`, {
+        params: { act },
+        responseType: 'blob'
+      });
+      const blob = res.data instanceof Blob ? res.data : new Blob([res.data as unknown as BlobPart]);
+      downloadBlob(blob, `${entity.value?.name || props.type.split('/').pop() || 'entity'}_${Date.now()}.gz`);
+      ElMessage.success($t('page.list.developBackup'));
+      return;
+    }
+
+    const res = await cubeApi.page.getAction<Record<string, unknown>>(props.type, 'Develop', { act });
+    const message = String(getFieldValue(res, 'message') ?? '');
+    if (message) ElMessage.success(message);
+    else ElMessage.success($t('page.list.developBackup'));
+    if (act === 'Restore' || act === 'Clear') {
+      page.setPagination(1);
+      await loadData();
+    }
+  } catch (error) {
+    ElMessage.error(errorText(error) || $t('page.list.developFailed'));
   }
 }
 
@@ -737,7 +1174,30 @@ async function handleToolbar(item: ToolbarItem) {
     return;
   }
 
-  // custom 渲染器未注册时降级提示，不误发请求
+  // custom：优先走已注册渲染器；未注册时退回 action 请求，最后给出可诊断提示
+  if (item.kind === 'custom') {
+    const renderer = getToolbarRenderer(item.renderer);
+    if (renderer) {
+      const handled = await renderer({
+        type: props.type,
+        item,
+        keys: selectedKeys.value,
+        query: toolbarQuery(item),
+        reload: loadData,
+        openImport,
+        exportFormat: handleExport
+      });
+      if (handled !== false) return;
+    }
+    if (item.action) {
+      await runToolbarRequest(item);
+      return;
+    }
+    ElMessage.warning($t('page.list.rendererMissing', { name: item.renderer || item.name }));
+    return;
+  }
+
+  // 其它未知类型降级提示，不误发请求
   ElMessage.warning($t('page.list.toolbarFailed'));
 }
 
@@ -834,6 +1294,17 @@ onMounted(reload);
                 >
                   {{ columnLabel(field) }}
                 </ElCheckbox>
+                <ElSelect
+                  :model-value="fixedOf(field) || ''"
+                  size="small"
+                  class="w-92px"
+                  :title="$t('page.list.columnFixed')"
+                  @update:model-value="value => changeColumnFixed(field, value)"
+                >
+                  <ElOption :label="$t('page.list.columnFixedNone')" value="" />
+                  <ElOption :label="$t('page.list.columnFixedLeft')" value="left" />
+                  <ElOption :label="$t('page.list.columnFixedRight')" value="right" />
+                </ElSelect>
                 <ElButton link :disabled="index === 0" @click="shiftColumn(field, -1)">
                   <SvgIcon icon="mdi:arrow-up" />
                 </ElButton>
@@ -874,7 +1345,21 @@ onMounted(reload);
             {{ $t('common.batchDelete') }}
             <span v-if="selectedKeys.length">({{ selectedKeys.length }})</span>
           </ElButton>
-          <ElDropdown v-if="!embedded" trigger="click" :disabled="!canExport && !canImport" @command="handleAdvancedCommand">
+          <ElButton
+            v-if="!readOnly && !embedded && canDelete"
+            type="danger"
+            link
+            :disabled="!hasConditions"
+            @click="handleDeleteAll"
+          >
+            {{ $t('page.list.deleteAll') }}
+          </ElButton>
+          <ElDropdown
+            v-if="!embedded"
+            trigger="click"
+            :disabled="!canExport && !canImport && !showDevelop"
+            @command="handleAdvancedCommand"
+          >
             <ElButton>
               {{ $t('page.list.advanced') }}
               <SvgIcon icon="mdi:chevron-down" class="ml-4px text-icon" />
@@ -892,6 +1377,24 @@ onMounted(reload);
                 <ElDropdownItem v-if="!readOnly" divided command="import" :disabled="!canImport">
                   {{ $t('page.list.import') }}
                 </ElDropdownItem>
+                <ElDropdownItem
+                  v-if="!readOnly && canDelete"
+                  command="deleteAll"
+                  :disabled="!hasConditions"
+                  divided
+                >
+                  {{ $t('page.list.deleteAll') }}
+                </ElDropdownItem>
+                <template v-if="showDevelop">
+                  <ElDropdownItem divided command="developBackup">{{ $t('page.list.developBackup') }}</ElDropdownItem>
+                  <ElDropdownItem command="developBackupExport">
+                    {{ $t('page.list.developBackupExport') }}
+                  </ElDropdownItem>
+                  <ElDropdownItem command="developRestore">{{ $t('page.list.developRestore') }}</ElDropdownItem>
+                  <ElDropdownItem command="developClear" :disabled="!canClearTable">
+                    {{ $t('page.list.developClear') }}
+                  </ElDropdownItem>
+                </template>
               </ElDropdownMenu>
             </template>
           </ElDropdown>
@@ -899,7 +1402,7 @@ onMounted(reload);
             ref="importInput"
             type="file"
             class="hidden"
-            accept=".xls,.xlsx,.csv"
+            :accept="IMPORT_ACCEPT"
             @change="handleImportChange"
           />
           <input ref="toolbarUpload" type="file" class="hidden" @change="handleToolbarUpload" />
@@ -916,7 +1419,37 @@ onMounted(reload);
         @reset="handleReset"
       />
 
-      <ElResult v-if="errorMessage" icon="error" :title="$t('page.list.loadFailed')" :sub-title="errorMessage">
+      <!-- 批量条：选中后浮出，提供批量启用/停用/删除与取消选择 -->
+      <div v-if="allowSelect && selectedKeys.length" class="entity-list__batch-bar">
+        <span class="font-600">{{ $t('page.list.batchBar', { count: selectedKeys.length }) }}</span>
+        <ElButton size="small" @click="handleBatchEnable(true)">{{ $t('page.list.batchEnable') }}</ElButton>
+        <ElButton size="small" @click="handleBatchEnable(false)">{{ $t('page.list.batchDisable') }}</ElButton>
+        <ElButton size="small" type="danger" plain @click="handleBatchDelete">{{ $t('common.batchDelete') }}</ElButton>
+        <ElButton size="small" text @click="tableRef?.clearSelection()">{{ $t('page.list.clearSelection') }}</ElButton>
+      </div>
+
+      <ElResult
+        v-if="metaUnavailable"
+        icon="info"
+        :title="$t('page.list.noMetaTitle')"
+        :sub-title="$t('page.list.noMetaDesc')"
+      >
+        <template #extra>
+          <div class="entity-list__fallback">
+            <p class="mb-8px font-600">{{ $t('page.list.noMetaEndpoints') }}</p>
+            <ul class="entity-list__endpoints">
+              <li v-for="endpoint in fallbackEndpoints" :key="endpoint">
+                <code>{{ endpoint }}</code>
+              </li>
+            </ul>
+            <p v-if="metaError" class="mt-8px text-12px text-[var(--el-text-color-secondary)]">{{ metaError }}</p>
+            <ElButton type="primary" @click="reload">{{ $t('page.list.retry') }}</ElButton>
+            <ElButton @click="router.push('/workbench')">{{ $t('common.backToHome') }}</ElButton>
+          </div>
+        </template>
+      </ElResult>
+
+      <ElResult v-else-if="errorMessage" icon="error" :title="$t('page.list.loadFailed')" :sub-title="errorMessage">
         <template #extra>
           <ElButton type="primary" @click="reload">{{ $t('page.list.retry') }}</ElButton>
         </template>
@@ -931,6 +1464,9 @@ onMounted(reload);
         :tree-props="{ children: 'children' }"
         :default-expand-all="expandAll"
         :default-sort="tableDefaultSort"
+        :row-style="rowStyle"
+        :show-summary="showStatRow"
+        :summary-method="summaryMethod"
         height="100%"
         scrollbar-always-on
         stripe
@@ -950,7 +1486,7 @@ onMounted(reload);
           :min-width="columnMinWidth(field)"
           :align="columnAlign(field)"
           header-align="center"
-          :fixed="field.field.fixed"
+          :fixed="fixedOf(field)"
           :sortable="canSort(field) ? 'custom' : false"
           :class-name="field.field.class"
           show-overflow-tooltip
@@ -962,8 +1498,21 @@ onMounted(reload);
             <span v-else>{{ columnLabel(field) }}</span>
           </template>
           <template #default="{ row }">
+            <template v-if="customCell(field, row)">
+              <ElLink
+                v-if="customCellLink(field, row)"
+                :href="customCellLink(field, row)"
+                :target="customCellTarget(field, row)"
+                type="primary"
+              >
+                {{ customCellText(field, row) }}
+              </ElLink>
+              <span v-else :style="{ color: customCellColor(field, row) || undefined }">
+                {{ customCellText(field, row) }}
+              </span>
+            </template>
             <ElSwitch
-              v-if="isBooleanField(field)"
+              v-else-if="isBooleanField(field)"
               :model-value="isChecked(field, row)"
               :loading="isToggling(field, row)"
               :disabled="isToggling(field, row)"
@@ -990,6 +1539,7 @@ onMounted(reload);
               :href="cellLink(field, row)"
               :target="cellLinkTarget(field)"
               type="primary"
+              :style="{ color: cellColor(field, row) || undefined }"
               @click="handleCellLinkClick($event, field, row)"
             >
               {{ cellText(field, row) || (field.field.url ? columnLabel(field) : '-') }}
@@ -1001,12 +1551,14 @@ onMounted(reload);
             >
               {{ formatCell(field.field, row) }}
             </ElLink>
-            <span v-else>{{ formatCell(field.field, row) }}</span>
+            <span v-else :class="cellClasses(field)" :style="{ color: cellColor(field, row) || undefined }">
+              {{ formatCell(field.field, row) }}
+            </span>
           </template>
         </ElTableColumn>
         <ElTableColumn
           :label="$t('common.operate')"
-          :width="readOnly ? 80 : 190"
+          :width="readOnly ? 80 : hasDeleteField || treeDisplay ? 240 : 190"
           align="center"
           header-align="center"
           fixed="right"
@@ -1016,6 +1568,14 @@ onMounted(reload);
               {{ $t('page.list.detail') }}
             </ElButton>
             <ElButton link type="primary" @click="openView(row)">{{ $t('common.view') }}</ElButton>
+            <ElButton
+              v-if="canEdit && !readOnly && isDeletedRow(row)"
+              link
+              type="warning"
+              @click="handleRestore(row)"
+            >
+              {{ $t('page.list.restore') }}
+            </ElButton>
             <ElButton v-if="canEdit && !readOnly" link type="primary" @click="openEdit(row)">
               {{ $t('common.edit') }}
             </ElButton>
@@ -1034,7 +1594,9 @@ onMounted(reload);
       </ElTable>
 
       <div v-if="!backendTree && showFooter" class="entity-list__footer">
-        <span class="stat-text truncate">{{ statText }}</span>
+        <span v-if="!showStatRow" class="stat-text truncate">{{ statText }}</span>
+        <span v-else-if="!statFromServer" class="stat-text">{{ $t('page.list.statPageScope') }}</span>
+        <span v-else />
         <ElPagination
           background
           :current-page="pagination.pageIndex"
@@ -1060,10 +1622,47 @@ onMounted(reload);
       :api-type="type"
       :tree-data="treeDisplay ? tableData : undefined"
       :preset="formPreset"
+      :field-errors="formFieldErrors"
       @submit="handleFormSubmit"
     />
 
     <EntityChartDialog v-model="chartVisible" v-model:charts="chartList" :title="$t('page.list.chartTitle', { name: title || entity?.displayName || type })" />
+
+    <ElDialog v-model="importResult.visible" :title="$t('page.list.importTitle')" width="640px">
+      <div class="import-result">
+        <p class="import-result__file">{{ importResult.fileName }}</p>
+        <ElAlert
+          :type="importResult.success ? (importResult.failedCount ? 'warning' : 'success') : 'error'"
+          :closable="false"
+          show-icon
+          :title="importResult.message || (importResult.success ? $t('page.list.importSuccess') : $t('page.list.importFailed'))"
+        />
+        <div v-if="importResult.success" class="import-result__summary">
+          <div v-for="item in importSummary" :key="item.key" class="import-result__stat">
+            <span class="import-result__stat-label">{{ item.label }}</span>
+            <span class="import-result__stat-value" :class="item.tone">{{ item.value }}</span>
+          </div>
+        </div>
+        <template v-if="importResult.errors.length">
+          <div class="import-result__errors-head">
+            <span class="import-result__errors-title">
+              {{ $t('page.list.importErrorsTitle', { count: importResult.errors.length }) }}
+            </span>
+            <ElButton size="small" @click="downloadImportErrors">{{ $t('page.list.importDownloadFailed') }}</ElButton>
+          </div>
+          <ElTable :data="importResult.errors" size="small" border max-height="220" row-key="key">
+            <ElTableColumn prop="rowLabel" :label="$t('page.list.importRow')" width="80" align="center" />
+            <ElTableColumn prop="sheet" :label="$t('page.list.importSheet')" width="160" show-overflow-tooltip />
+            <ElTableColumn prop="message" :label="$t('page.list.importReason')" show-overflow-tooltip />
+          </ElTable>
+        </template>
+        <p v-else-if="importResult.success" class="import-result__hint">{{ $t('page.list.importNoErrors') }}</p>
+        <p class="import-result__hint">{{ $t('page.list.importHint') }}</p>
+      </div>
+      <template #footer>
+        <ElButton type="primary" @click="importResult.visible = false">{{ $t('common.close') }}</ElButton>
+      </template>
+    </ElDialog>
   </ElCard>
 </template>
 
@@ -1116,6 +1715,151 @@ onMounted(reload);
 
 .entity-list__panel > :deep(.el-result) {
   flex: 1;
+}
+
+/* 批量条：选中后悬浮在搜索区与表格之间 */
+.entity-list__batch-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--el-color-primary-light-7);
+  border-radius: 6px;
+  background: var(--el-color-primary-light-9);
+}
+
+/* 无 /meta 的降级页 */
+.entity-list__fallback {
+  text-align: left;
+}
+
+.entity-list__endpoints {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.entity-list__endpoints code {
+  font-family: ui-monospace, monospace;
+}
+
+/* 导入结果 */
+.import-result__file {
+  margin: 0 0 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.import-result__summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.import-result__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+}
+
+.import-result__stat-label {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.import-result__stat-value {
+  color: var(--el-text-color-primary);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.import-result__stat-value.is-success {
+  color: var(--el-color-success);
+}
+
+.import-result__stat-value.is-invalid {
+  color: var(--el-color-warning);
+}
+
+.import-result__stat-value.is-failed {
+  color: var(--el-color-danger);
+}
+
+.import-result__errors-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0 8px;
+}
+
+.import-result__errors-title {
+  color: var(--el-text-color-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.import-result__hint {
+  margin: 12px 0 0;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+/* 手机深度适配（B-10）：工具栏换行、批量条竖排、搜索区单列 */
+@media (max-width: 768px) {
+  .entity-list :deep(.el-card__header) {
+    padding: 10px 12px;
+  }
+
+  .entity-list :deep(.el-card__header > div) {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .entity-list :deep(.el-card__header > div > div:last-child) {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .entity-list :deep(.el-card__header .el-button) {
+    margin-left: 0;
+  }
+
+  .entity-list,
+  .entity-list__panel {
+    min-width: 0;
+    overflow-x: clip;
+  }
+
+  .entity-list__panel {
+    padding: 12px;
+  }
+
+  .entity-list__batch-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .entity-list__batch-bar :deep(.el-button) {
+    margin-left: 0;
+  }
+
+  .entity-list__footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
 }
 
 .entity-list__footer {

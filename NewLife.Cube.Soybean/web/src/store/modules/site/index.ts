@@ -10,13 +10,47 @@ import { $t } from '@/locales';
 function normalizeSite(raw: unknown): SiteConfig {
   if (!raw || typeof raw !== 'object') return {};
 
+  const languageRaw = getFieldValue(raw, 'language');
+  const featuresRaw = getFieldValue(raw, 'features');
+  const language =
+    languageRaw && typeof languageRaw === 'object'
+      ? {
+          current: String(getFieldValue(languageRaw, 'current') ?? ''),
+          default: String(getFieldValue(languageRaw, 'default') ?? ''),
+          locked: getFieldValue(languageRaw, 'locked') === true,
+          options: (() => {
+            const list = getFieldValue(languageRaw, 'options');
+            return Array.isArray(list)
+              ? list.map(item => ({
+                  name: String(getFieldValue(item, 'name') ?? ''),
+                  nativeName: String(getFieldValue(item, 'nativeName') ?? ''),
+                  englishName: String(getFieldValue(item, 'englishName') ?? '')
+                }))
+              : [];
+          })()
+        }
+      : undefined;
+
   return {
     ...(raw as SiteConfig),
     name: String(getFieldValue(raw, 'name') ?? ''),
     logo: String(getFieldValue(raw, 'logo') ?? ''),
     loginBackground: String(getFieldValue(raw, 'loginBackground') ?? ''),
     loginTip: String(getFieldValue(raw, 'loginTip') ?? ''),
-    copyright: String(getFieldValue(raw, 'copyright') ?? '')
+    copyright: String(getFieldValue(raw, 'copyright') ?? ''),
+    language,
+    features:
+      featuresRaw && typeof featuresRaw === 'object'
+        ? {
+            ai: {
+              enabled: getFieldValue(getFieldValue(featuresRaw, 'ai'), 'enabled') === true,
+              primaryColor: String(getFieldValue(getFieldValue(featuresRaw, 'ai'), 'primaryColor') ?? ''),
+              secondaryColor: String(getFieldValue(getFieldValue(featuresRaw, 'ai'), 'secondaryColor') ?? ''),
+              mermaidUrl: String(getFieldValue(getFieldValue(featuresRaw, 'ai'), 'mermaidUrl') ?? '')
+            },
+            menuSearch: getFieldValue(featuresRaw, 'menuSearch') !== false
+          }
+        : undefined
   };
 }
 
@@ -38,6 +72,10 @@ export const useSiteStore = defineStore(SetupStoreId.Site, () => {
   const loginBackground = computed(() => site.value.loginBackground || '');
   const loginTip = computed(() => site.value.loginTip || '');
   const copyright = computed(() => site.value.copyright || '');
+  /** 站点语言清单与锁定状态 */
+  const language = computed(() => site.value.language ?? {});
+  /** 站点功能开关 */
+  const features = computed(() => site.value.features ?? {});
 
   /** 加载站点配置（仅首次请求，失败静默回退默认品牌） */
   async function load() {
@@ -91,6 +129,8 @@ export const useSiteStore = defineStore(SetupStoreId.Site, () => {
     loginBackground,
     loginTip,
     copyright,
+    language,
+    features,
     load,
     refresh
   };

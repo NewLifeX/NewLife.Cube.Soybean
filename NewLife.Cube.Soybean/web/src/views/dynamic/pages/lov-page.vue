@@ -281,11 +281,13 @@ onMounted(load);
         <ElTableColumn prop="createTime" :label="$t('lovAdmin.createTime')" width="165" />
         <ElTableColumn :label="$t('common.action')" width="230" fixed="right" align="center">
           <template #default="{ row }">
-            <ElButton size="small" @click="openEdit(row)">{{ $t('common.edit') }}</ElButton>
-            <ElButton size="small" type="primary" plain @click="openConfig(row)">
+            <ElButton size="small" @click="openEdit(row as LovRow)">{{ $t('common.edit') }}</ElButton>
+            <ElButton size="small" type="primary" plain @click="openConfig(row as LovRow)">
               {{ row.type === 'ENUM' ? $t('lovAdmin.enumValues') : $t('lovAdmin.listConfig') }}
             </ElButton>
-            <ElButton size="small" type="danger" text @click="remove(row)">{{ $t('common.delete') }}</ElButton>
+            <ElButton size="small" type="danger" text @click="remove(row as LovRow)">
+              {{ $t('common.delete') }}
+            </ElButton>
           </template>
         </ElTableColumn>
         <template #empty>
