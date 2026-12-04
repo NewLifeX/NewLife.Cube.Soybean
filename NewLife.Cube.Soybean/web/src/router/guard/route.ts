@@ -12,6 +12,11 @@ import { getRouteName } from '@/router/elegant/transform';
  */
 export function createRouteGuard(router: Router) {
   router.beforeEach(async (to, from) => {
+    // 后端未绑定回跳是 /register?oauthToken=…，本皮肤注册页在 /login/register
+    if (to.path === '/register' && to.query.oauthToken) {
+      return { path: '/login/register', query: to.query, replace: true };
+    }
+
     // 第三方登录回跳会在地址后附加 #token=xxx，写入令牌后去掉 hash 重新进入路由解析
     const ssoToken = consumeSsoHashToken(to);
     if (ssoToken) {
