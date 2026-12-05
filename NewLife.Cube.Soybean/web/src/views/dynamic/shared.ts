@@ -142,7 +142,8 @@ export function buildSearchControl(field: DataField): SearchControl {
   }
 
   if (field.kind === 'keyword' || name === 'q' || name.toLowerCase() === 'q') {
-    return { field, kind: 'keyword', key: 'q' };
+    // 关键字按字段名提交（默认 q，日志等实体可能是 Q），与后端 Search 读取的键保持一致
+    return { field, kind: 'keyword', key: name || 'q' };
   }
 
   // 附件存在性：附件前缀 → 布尔开关
@@ -150,6 +151,8 @@ export function buildSearchControl(field: DataField): SearchControl {
     return { field, kind: 'fileExists', key: name };
   }
   if (itemType.startsWith('area')) return { field, kind: 'area', key: name };
+  // 大基数关联（用户等）：远程模糊选择，提交关联编号
+  if (itemType === 'user') return { field, kind: 'user', key: name };
 
   if (typeName === 'boolean') return { field, kind: 'bool', key: name };
 

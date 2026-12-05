@@ -6,6 +6,7 @@ import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
 import AreaSelect from './area-select.vue';
 import TimeSpanInput from './time-span-input.vue';
+import UserSearchSelect from './user-search-select.vue';
 
 defineOptions({ name: 'DynamicSearchBar' });
 
@@ -25,11 +26,18 @@ const emit = defineEmits<{
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const model = reactive<Record<string, any>>({});
 
+/** 关键字是独立查询项：固定在查询按钮左侧、无标签，不参与折叠计数 */
+const keywordControl = computed(() => props.controls.find(control => control.kind === 'keyword'));
+/** 普通搜索条件（不含关键字） */
+const conditionControls = computed(() => props.controls.filter(control => control.kind !== 'keyword'));
+
 /** 折叠时保留前 3 个搜索条件，其余条件展开后显示 */
 const COLLAPSED_COUNT = 3;
 const expanded = ref(false);
-const collapsible = computed(() => props.controls.length > COLLAPSED_COUNT);
-const visibleControls = computed(() => (expanded.value ? props.controls : props.controls.slice(0, COLLAPSED_COUNT)));
+const collapsible = computed(() => conditionControls.value.length > COLLAPSED_COUNT);
+const visibleControls = computed(() =>
+  expanded.value ? conditionControls.value : conditionControls.value.slice(0, COLLAPSED_COUNT)
+);
 
 /** 布尔搜索固定选项：全部/是/否 */
 const boolOptions = computed(() => [
@@ -56,8 +64,16 @@ function ensureRangeModels() {
 }
 
 function toParams() {
+  const values = { ...model };
+  // 用户选择器提交数字编号；URL 回填的值可能是字符串，统一归一
+  props.controls.forEach(control => {
+    if (control.kind !== 'user') return;
+    const id = Number(values[control.key]);
+    values[control.key] = Number.isFinite(id) && id > 0 ? id : undefined;
+  });
+
   return buildSearchParams(
-    model,
+    values,
     props.controls.map(control => ({
       name: control.field.name,
       kind: control.kind,
@@ -238,6 +254,11 @@ watch(
               :value="option.value"
             />
           </ElSelect>
+          <UserSearchSelect
+            v-else-if="control.kind === 'user'"
+            v-model="model[control.key]"
+            :placeholder="control.field.description || undefined"
+          />
           <AreaSelect
             v-else-if="control.kind === 'area'"
             v-model="model[control.key]"
@@ -270,6 +291,15 @@ watch(
         </ElFormItem>
       </div>
       <div class="dynamic-search__actions">
+        <!-- 关键字是最后一个查询项：紧邻查询按钮、无标签；只有关键字项时也显示 -->
+        <ElInput
+          v-if="keywordControl"
+          v-model="model[keywordControl.key]"
+          class="dynamic-search__keyword"
+          :placeholder="$t('page.search.keywordPlaceholder')"
+          clearable
+          @keyup.enter="handleSearch"
+        />
         <ElFormItem label=" ">
           <ElButton type="primary" :loading="loading" @click="handleSearch">{{ $t('page.search.query') }}</ElButton>
           <ElButton @click="handleReset">{{ $t('page.search.reset') }}</ElButton>
@@ -319,8 +349,17 @@ watch(
 }
 
 .dynamic-search__actions {
+  display: flex;
   flex: 0 0 auto;
+  align-items: flex-start;
+  gap: 8px;
   margin-left: auto;
+}
+
+/* 关键字是最后一个查询项：紧邻查询按钮、无标签 */
+.dynamic-search__keyword {
+  width: 220px;
+  min-width: 140px;
 }
 
 /* 数值/时长区间：两个输入框 + 分隔符 */
@@ -351,8 +390,14 @@ watch(
   }
 
   .dynamic-search__actions {
+    flex-wrap: wrap;
     width: 100%;
     margin-left: 0;
+  }
+
+  .dynamic-search__keyword {
+    flex: 1 1 100%;
+    width: auto;
   }
 }
 </style>

@@ -23,6 +23,7 @@ export type SearchKind =
   | 'multiSelect'
   | 'lov'
   | 'lovMulti'
+  | 'user'
   | 'area'
   | 'text'
   | 'number'
@@ -50,7 +51,7 @@ export interface SearchControlSpec {
   displayName?: string;
   /** 控件类型 */
   kind: SearchKind;
-  /** 提交参数名（keyword 固定为 q；range 为起始参数名） */
+  /** 提交参数名（keyword 用字段名；range 为起始参数名） */
   key: string;
   /** 区间结束参数名 */
   endKey?: string;

@@ -550,6 +550,7 @@ declare namespace App {
           rangeStart: string;
           rangeEnd: string;
           fileExists: string;
+          userPlaceholder: string;
         };
         auth: {
           passwordTab: string;

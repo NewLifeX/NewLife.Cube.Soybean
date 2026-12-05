@@ -309,7 +309,8 @@ const local: App.I18n.Schema = {
       boolNo: 'No',
       rangeStart: 'From',
       rangeEnd: 'To',
-      fileExists: 'Has attachment'
+      fileExists: 'Has attachment',
+      userPlaceholder: 'Search by user name, nickname or mobile'
     },
     auth: {
       passwordTab: 'Password',

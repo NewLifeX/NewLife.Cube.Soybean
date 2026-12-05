@@ -47,12 +47,32 @@ test('search-control: 区间字段按类型拆分日期/数值/时长', () => {
   assert.equal(span.kind, 'timeSpanRange');
 });
 
-test('search-control: 附件/地区/LOV 识别', () => {
+test('search-control: 附件/地区/LOV/用户识别', () => {
   assert.equal(buildSearchControl(field({ name: 'Avatar', itemType: 'image' })).kind, 'fileExists');
   assert.equal(buildSearchControl(field({ name: 'File', itemType: 'file-pdf' })).kind, 'fileExists');
   assert.equal(buildSearchControl(field({ name: 'AreaId', itemType: 'area3', typeName: 'Int32' })).kind, 'area');
   assert.equal(buildSearchControl(field({ name: 'Kind', lovCode: 'Enum.Kind' })).kind, 'lov');
   assert.equal(buildSearchControl(field({ name: 'Kinds', lovCode: 'Enum.Kind', multiple: true })).kind, 'lovMulti');
+
+  // 大基数关联（日志用户）走远程模糊选择，提交用户编号
+  const user = buildSearchControl(field({ name: 'UserId', typeName: 'Int32', itemType: 'user' }));
+  assert.equal(user.kind, 'user');
+  assert.equal(user.key, 'UserId');
+});
+
+test('search-control: 关键字按字段名提交，字符串数据源仍渲染下拉', () => {
+  const q = buildSearchControl(field({ name: 'q', kind: 'keyword' }));
+  assert.equal(q.kind, 'keyword');
+  assert.equal(q.key, 'q');
+
+  // 日志搜索字段名为 Q，提交参数名必须跟随字段名
+  const upper = buildSearchControl(field({ name: 'Q', kind: 'keyword' }));
+  assert.equal(upper.kind, 'keyword');
+  assert.equal(upper.key, 'Q');
+
+  const category = buildSearchControl(field({ name: 'Category', typeName: 'String', dataSource: { A: 'A' } }));
+  assert.equal(category.kind, 'select');
+  assert.equal(category.key, 'Category');
 });
 
 test('query: 区间/布尔参数拼接', () => {

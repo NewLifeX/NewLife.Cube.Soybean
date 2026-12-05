@@ -309,7 +309,8 @@ const local: App.I18n.Schema = {
       boolNo: '否',
       rangeStart: '起始值',
       rangeEnd: '结束值',
-      fileExists: '有附件'
+      fileExists: '有附件',
+      userPlaceholder: '输入用户名、昵称或手机号搜索'
     },
     auth: {
       passwordTab: '密码登录',
