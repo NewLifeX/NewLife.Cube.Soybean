@@ -278,6 +278,7 @@ const local: App.I18n.Schema = {
       upload: '上传',
       chooseFile: '选择文件',
       jsonInvalid: 'JSON 格式不正确',
+      compactJson: '压缩',
       color: '颜色',
       clear: '清空',
       uploadSuccess: '上传成功',

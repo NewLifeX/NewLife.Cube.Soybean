@@ -18,7 +18,7 @@ import {
   type FormPreset
 } from '@/shared/form-preset';
 import { $t } from '@/locales';
-import { buildTreeRows, formatCell, getRowValue, resolveImageSrc } from '../shared';
+import { buildTreeRows, formatCell, formatJsonText, getRowValue, isJsonField, resolveImageSrc } from '../shared';
 import IconPicker from './icon-picker.vue';
 import RolePermissionPicker from './role-permission-picker.vue';
 import AreaSelect from './area-select.vue';
@@ -596,6 +596,7 @@ function viewText(item: FieldMapping) {
 
   const recordValue = props.record ? getRowValue(props.record, item.field.name) : undefined;
   const value = recordValue === undefined ? model.value[item.field.name] : recordValue;
+  if (isJsonField(item.field)) return formatJsonText(value);
   return formatCell(item.field, { [item.field.name]: value });
 }
 
@@ -623,6 +624,16 @@ function formatJson(item: FieldMapping) {
   if (!text) return;
   try {
     model.value[item.field.name] = JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    ElMessage.error($t('page.form.jsonInvalid'));
+  }
+}
+
+function compactJson(item: FieldMapping) {
+  const text = String(model.value[item.field.name] ?? '').trim();
+  if (!text) return;
+  try {
+    model.value[item.field.name] = JSON.stringify(JSON.parse(text));
   } catch {
     ElMessage.error($t('page.form.jsonInvalid'));
   }
@@ -821,7 +832,7 @@ watch(
                 v-if="isView || isVirtualField(item.field)"
                 :model-value="isView ? viewText(item) : readonlyText(item)"
                 :type="isWide(item) ? 'textarea' : 'text'"
-                :rows="isWide(item) ? 3 : undefined"
+                :rows="isWide(item) ? (item.widget === 'json' ? 8 : 3) : undefined"
                 disabled
               />
               <ElInput
@@ -881,6 +892,7 @@ watch(
                   @blur="validateJson(item)"
                 />
                 <ElButton size="small" @click="formatJson(item)">JSON</ElButton>
+                <ElButton size="small" @click="compactJson(item)">{{ $t('page.form.compactJson') }}</ElButton>
               </div>
               <FileUploader
                 v-else-if="item.widget === 'image'"

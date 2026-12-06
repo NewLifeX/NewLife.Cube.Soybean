@@ -2,6 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { groupFieldsByCategory } from '../src/shared/field-groups';
 import { serializePermissionString, setMenuPermission, toggleMenuPermissionFlag } from '../src/shared/role-permission';
+import { formatJsonText } from '../src/views/dynamic/shared';
+
+test('formatJsonText: 格式化、压缩非法原样', () => {
+  assert.equal(formatJsonText('{"a":1}'), '{\n  "a": 1\n}');
+  assert.equal(formatJsonText('{bad'), '{bad');
+});
 
 test('groupFieldsByCategory: 未分类固定第一组，其余按首次出现顺序', () => {
   const fields = [

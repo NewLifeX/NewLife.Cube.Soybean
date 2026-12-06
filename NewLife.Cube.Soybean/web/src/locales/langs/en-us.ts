@@ -278,6 +278,7 @@ const local: App.I18n.Schema = {
       upload: 'Upload',
       chooseFile: 'Choose file',
       jsonInvalid: 'Invalid JSON',
+      compactJson: 'Compact',
       color: 'Color',
       clear: 'Clear',
       uploadSuccess: 'Uploaded successfully',
