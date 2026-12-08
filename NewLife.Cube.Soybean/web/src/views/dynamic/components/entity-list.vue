@@ -3,14 +3,13 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { TableInstance } from 'element-plus';
 import { usePageLogic } from '@newlifex/cube/pinia';
-import { resolveColumnAlign, resolveColumnWidth } from '@newlifex/cube';
+import { ApiError, EXPORT_FORMATS, resolveColumnAlign, resolveColumnWidth, resolveUrl } from '@newlifex/cube';
 import type { FieldError, FieldMapping, ToolbarItem } from '@newlifex/cube';
-import { ApiError, EXPORT_FORMATS, resolveUrl } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
-import { $t } from '@/locales';
-import { getFieldValue } from '@/shared/field-lookup';
 import { useAuthStore } from '@/store/modules/auth';
-import { resolveIconName } from '@/utils/icon';
+import { useRouteStore } from '@/store/modules/route';
+import { getFieldValue } from '@/shared/field-lookup';
+import { resolveMenuByPath } from '@/shared/menu-search';
 import {
   columnFixedOf,
   mergeColumnPrefs,
@@ -21,8 +20,13 @@ import {
   setColumnVisible
 } from '@/shared/column-prefs';
 import { cellClassList, normalizeColor, resolveCellColor, resolveRowStyle } from '@/shared/cell-style';
+import { columnWidthStyle, rangeColumnClasses } from '@/shared/column-width';
+import { auditColumnClasses, isAuditLogPage, resolvePurposeColumnRange } from '@/shared/audit-layout';
+import { hasChartData } from '@/shared/chart-map';
 import { getCellRenderer, getToolbarRenderer } from '@/shared/renderers';
 import { resolvePageUrl } from '@/shared/query';
+import { resolveIconName } from '@/utils/icon';
+import { $t } from '@/locales';
 import {
   buildFieldTogglePayload,
   buildSearchControl,
@@ -70,6 +74,7 @@ const route = useRoute();
 const router = useRouter();
 
 const authStore = useAuthStore();
+const routeStore = useRouteStore();
 
 const page = usePageLogic(
   cubeApi,
@@ -97,6 +102,16 @@ const {
 
 /** 整页只读（如审计日志）：后端没有写入端点，只保留查看 */
 const readOnly = computed(() => page.pageSetting.value?.isReadOnly === true);
+
+/** 审计日志页面：结论列醒目、详细信息给足宽度（SPA-66r） */
+const auditPage = computed(() => isAuditLogPage(props.type));
+
+/** 列表页头：按当前列表实际对应的实体地址（设置中心页内切换也随之变化）从 MenuTree 匹配菜单名与 remark；嵌入列表不展示页头 */
+const menuMatch = computed(() => (props.embedded ? undefined : resolveMenuByPath(routeStore.menuTree, props.type)));
+const displayTitle = computed(
+  () => menuMatch.value?.title || props.title || page.entity.value?.displayName || props.type
+);
+const menuRemark = computed(() => (props.embedded ? '' : menuMatch.value?.remark || ''));
 
 /** 页面能力开关（/meta setting）：工具栏、勾选列、删除二次确认、双击进入编辑 */
 const showToolbar = computed(() => page.pageSetting.value?.enableToolbar !== false);
@@ -276,6 +291,22 @@ function columnMinWidth(field: FieldMapping) {
   return field.field.width === 'auto' ? 120 : undefined;
 }
 
+/** 声明了 minWidth/columnMaxWidth 的列：区间内自适应（SPA-21s） */
+function columnRange(field: FieldMapping) {
+  return resolvePurposeColumnRange(field.field as unknown as Record<string, unknown>, auditPage.value);
+}
+
+/** 区间列用 CSS 变量承载上下限，不改整表 table-layout */
+function columnStyle(field: FieldMapping) {
+  return columnWidthStyle(columnRange(field));
+}
+
+/** 区间列的类名：追加伸缩标记，保留字段自带样式类；审计页的结论/详情列另有用途类 */
+function columnClass(field: FieldMapping) {
+  const classes = [...cellClassList(field.field), ...auditColumnClasses(field.field.name, auditPage.value)];
+  return rangeColumnClasses(columnRange(field), classes).join(' ') || undefined;
+}
+
 function cellLink(field: FieldMapping, row: Record<string, unknown>) {
   return getCellLink(field.field, row);
 }
@@ -418,7 +449,8 @@ const statFromServer = computed(() => Boolean(statData.value));
 
 /** 统计行：与表格同列格式，主键列显示“总计” */
 const showStatRow = computed(
-  () => showFooter.value && Boolean(pageStat.value) && !treeDisplay.value && !errorMessage.value && !metaUnavailable.value
+  () =>
+    showFooter.value && Boolean(pageStat.value) && !treeDisplay.value && !errorMessage.value && !metaUnavailable.value
 );
 
 function summaryMethod({ columns }: { columns: Array<{ property?: string }> }) {
@@ -476,6 +508,8 @@ async function reload() {
     if (backendTree.value) page.setPagination(1, 1000);
     applyInitialSort();
     await loadData();
+    // 字段与页头就绪后再探测图表，失败不影响列表
+    if (!props.embedded) probeChart().catch(() => undefined);
   } catch (error) {
     const status = (error as { response?: { status?: number } })?.response?.status;
     const message = error instanceof Error ? error.message : String(error);
@@ -720,7 +754,8 @@ async function handleBatchDelete() {
     await page.deleteSelect(keys);
     ElMessage.success($t('common.deleteSuccess'));
     tableRef.value?.clearSelection();
-    if (tableData.value.length === keys.length && pagination.pageIndex > 1) page.setPagination(pagination.pageIndex - 1);
+    if (tableData.value.length === keys.length && pagination.pageIndex > 1)
+      page.setPagination(pagination.pageIndex - 1);
     await loadData();
   } catch (error) {
     ElMessage.error(errorText(error));
@@ -742,7 +777,7 @@ async function handleBatchEnable(enable: boolean) {
   try {
     // 后端按逗号串解析 keys（查询串/表单/JSON 均可），数组会被当成单个值忽略
     const res = await cubeApi.page.postAction(props.type, enable ? 'enableSelect' : 'disableSelect', {
-      keys: joinBatchKeys(keys),
+      keys: joinBatchKeys(keys)
     });
     ElMessage.success(res?.message || $t(enable ? 'page.list.enableSuccess' : 'page.list.disableSuccess'));
     tableRef.value?.clearSelection();
@@ -755,7 +790,9 @@ async function handleBatchEnable(enable: boolean) {
 }
 
 /** 批量启用/停用只在列表含可切换的 Enable 字段时出现 */
-const showBatchEnable = computed(() => listFields.value.some(field => isEnableField(field.field) && isBooleanField(field)));
+const showBatchEnable = computed(() =>
+  listFields.value.some(field => isEnableField(field.field) && isBooleanField(field))
+);
 
 /** 当前查询条件（去掉分页/排序），用于“删除全部”和开发工具 */
 const currentConditions = computed(() => {
@@ -883,7 +920,12 @@ const importResult = ref<{
 
 const importSummary = computed(() => [
   { key: 'total', label: $t('page.list.importTotal'), value: importResult.value.total, tone: '' },
-  { key: 'success', label: $t('page.list.importSuccessRows'), value: importResult.value.successCount, tone: 'is-success' },
+  {
+    key: 'success',
+    label: $t('page.list.importSuccessRows'),
+    value: importResult.value.successCount,
+    tone: 'is-success'
+  },
   { key: 'invalid', label: $t('page.list.importInvalid'), value: importResult.value.invalidCount, tone: 'is-invalid' },
   { key: 'failed', label: $t('page.list.importFailedRows'), value: importResult.value.failedCount, tone: 'is-failed' }
 ]);
@@ -943,13 +985,18 @@ function handleAdvancedCommand(command: string) {
     void handleDeleteAll();
     return;
   }
-  if (command === 'developBackup' || command === 'developBackupExport' || command === 'developRestore' || command === 'developClear') {
+  if (
+    command === 'developBackup' ||
+    command === 'developBackupExport' ||
+    command === 'developRestore' ||
+    command === 'developClear'
+  ) {
     // 命令名与后端 act 不是简单去前缀：备份导出对应 BackupAndExport
     const acts = {
       developBackup: 'Backup',
       developBackupExport: 'BackupAndExport',
       developRestore: 'Restore',
-      developClear: 'Clear',
+      developClear: 'Clear'
     } as const;
     void runDevelop(acts[command]);
     return;
@@ -1108,11 +1155,31 @@ const chartVisible = ref(false);
 const chartLoading = ref(false);
 const chartList = ref<unknown[]>([]);
 
+/** 图表入口是否显示：挂载时探测过一次 `/charts` 且有数据（SPA-30r）；探测失败按有入口处理，点击时再提示 */
+const chartProbed = ref(false);
+const chartProbeResult = ref(true);
+const chartAvailable = computed(() => !chartProbed.value || chartProbeResult.value);
+
+/** 探测 `/charts`：无数据则隐藏图表按钮，避免每个列表多一个空入口 */
+async function probeChart() {
+  try {
+    const list = (await page.loadChart()) ?? [];
+    chartProbeResult.value = hasChartData(list);
+    chartList.value = Array.isArray(list) ? (list as unknown[]) : [];
+  } catch {
+    // 接口不可用时保留入口，由点击后的错误提示给出原因
+    chartProbeResult.value = true;
+  } finally {
+    chartProbed.value = true;
+  }
+}
+
 async function openChart() {
   chartVisible.value = true;
   chartLoading.value = true;
   try {
     chartList.value = (await page.loadChart()) ?? [];
+    chartProbeResult.value = hasChartData(chartList.value);
   } catch {
     chartList.value = [];
     ElMessage.error($t('page.list.chartFailed'));
@@ -1291,11 +1358,7 @@ onMounted(reload);
               </ElButton>
             </template>
             <div class="max-h-360px overflow-auto">
-              <div
-                v-for="(field, index) in mergedFields"
-                :key="field.field.name"
-                class="column-setting-row"
-              >
+              <div v-for="(field, index) in mergedFields" :key="field.field.name" class="column-setting-row">
                 <ElCheckbox
                   :model-value="field.visible"
                   class="flex-1"
@@ -1326,7 +1389,7 @@ onMounted(reload);
               <ElButton size="small" text @click="resetColumnSetting">{{ $t('page.list.columnReset') }}</ElButton>
             </div>
           </ElPopover>
-          <ElButton @click="openChart">
+          <ElButton v-if="chartAvailable" @click="openChart">
             <SvgIcon icon="mdi:chart-bar" class="mr-4px text-icon" />
             {{ $t('page.list.chart') }}
           </ElButton>
@@ -1386,12 +1449,7 @@ onMounted(reload);
                 <ElDropdownItem v-if="!readOnly" divided command="import" :disabled="!canImport">
                   {{ $t('page.list.import') }}
                 </ElDropdownItem>
-                <ElDropdownItem
-                  v-if="!readOnly && canDelete"
-                  command="deleteAll"
-                  :disabled="!hasConditions"
-                  divided
-                >
+                <ElDropdownItem v-if="!readOnly && canDelete" command="deleteAll" :disabled="!hasConditions" divided>
                   {{ $t('page.list.deleteAll') }}
                 </ElDropdownItem>
                 <template v-if="showDevelop">
@@ -1407,13 +1465,7 @@ onMounted(reload);
               </ElDropdownMenu>
             </template>
           </ElDropdown>
-          <input
-            ref="importInput"
-            type="file"
-            class="hidden"
-            :accept="IMPORT_ACCEPT"
-            @change="handleImportChange"
-          />
+          <input ref="importInput" type="file" class="hidden" :accept="IMPORT_ACCEPT" @change="handleImportChange" />
           <input ref="toolbarUpload" type="file" class="hidden" @change="handleToolbarUpload" />
         </div>
       </div>
@@ -1431,8 +1483,12 @@ onMounted(reload);
       <!-- 批量条：选中后浮出，提供批量启用/停用/删除与取消选择 -->
       <div v-if="allowSelect && selectedKeys.length" class="entity-list__batch-bar">
         <span class="font-600">{{ $t('page.list.batchBar', { count: selectedKeys.length }) }}</span>
-        <ElButton v-if="showBatchEnable" size="small" @click="handleBatchEnable(true)">{{ $t('page.list.batchEnable') }}</ElButton>
-        <ElButton v-if="showBatchEnable" size="small" @click="handleBatchEnable(false)">{{ $t('page.list.batchDisable') }}</ElButton>
+        <ElButton v-if="showBatchEnable" size="small" @click="handleBatchEnable(true)">
+          {{ $t('page.list.batchEnable') }}
+        </ElButton>
+        <ElButton v-if="showBatchEnable" size="small" @click="handleBatchEnable(false)">
+          {{ $t('page.list.batchDisable') }}
+        </ElButton>
         <ElButton size="small" type="danger" plain @click="handleBatchDelete">{{ $t('common.batchDelete') }}</ElButton>
         <ElButton size="small" text @click="tableRef?.clearSelection()">{{ $t('page.list.clearSelection') }}</ElButton>
       </div>
@@ -1481,6 +1537,7 @@ onMounted(reload);
         stripe
         border
         class="entity-list__table"
+        :class="{ 'entity-list__table--audit': auditPage }"
         @sort-change="handleSortChange"
         @selection-change="handleSelectionChange"
         @row-dblclick="handleRowDoubleClick"
@@ -1492,12 +1549,14 @@ onMounted(reload);
           :prop="field.field.name"
           :label="columnLabel(field)"
           :width="resolveColumnWidth(field.field)"
-          :min-width="columnMinWidth(field)"
+          :min-width="columnRange(field)?.minWidth ?? columnMinWidth(field)"
+          :style="columnStyle(field)"
           :align="columnAlign(field)"
           header-align="center"
           :fixed="fixedOf(field)"
           :sortable="canSort(field) ? 'custom' : false"
-          :class-name="field.field.class"
+          :class-name="columnClass(field)"
+          :label-class-name="columnClass(field)"
           show-overflow-tooltip
         >
           <template #header>
@@ -1553,11 +1612,7 @@ onMounted(reload);
             >
               {{ cellText(field, row) || (field.field.url ? columnLabel(field) : '-') }}
             </ElLink>
-            <ElLink
-              v-else-if="isUserLinkField(field)"
-              type="primary"
-              @click.prevent="openUserDetail(row)"
-            >
+            <ElLink v-else-if="isUserLinkField(field)" type="primary" @click.prevent="openUserDetail(row)">
               {{ formatCell(field.field, row) }}
             </ElLink>
             <span v-else :class="cellClasses(field)" :style="{ color: cellColor(field, row) || undefined }">
@@ -1577,12 +1632,7 @@ onMounted(reload);
               {{ $t('page.list.detail') }}
             </ElButton>
             <ElButton link type="primary" @click="openView(row)">{{ $t('common.view') }}</ElButton>
-            <ElButton
-              v-if="canEdit && !readOnly && isDeletedRow(row)"
-              link
-              type="warning"
-              @click="handleRestore(row)"
-            >
+            <ElButton v-if="canEdit && !readOnly && isDeletedRow(row)" link type="warning" @click="handleRestore(row)">
               {{ $t('page.list.restore') }}
             </ElButton>
             <ElButton v-if="canEdit && !readOnly" link type="primary" @click="openEdit(row)">
@@ -1635,7 +1685,11 @@ onMounted(reload);
       @submit="handleFormSubmit"
     />
 
-    <EntityChartDialog v-model="chartVisible" v-model:charts="chartList" :title="$t('page.list.chartTitle', { name: title || entity?.displayName || type })" />
+    <EntityChartDialog
+      v-model="chartVisible"
+      v-model:charts="chartList"
+      :title="$t('page.list.chartTitle', { name: title || entity?.displayName || type })"
+    />
 
     <ElDialog v-model="importResult.visible" :title="$t('page.list.importTitle')" width="640px">
       <div class="import-result">
@@ -1644,7 +1698,10 @@ onMounted(reload);
           :type="importResult.success ? (importResult.failedCount ? 'warning' : 'success') : 'error'"
           :closable="false"
           show-icon
-          :title="importResult.message || (importResult.success ? $t('page.list.importSuccess') : $t('page.list.importFailed'))"
+          :title="
+            importResult.message ||
+            (importResult.success ? $t('page.list.importSuccess') : $t('page.list.importFailed'))
+          "
         />
         <div v-if="importResult.success" class="import-result__summary">
           <div v-for="item in importSummary" :key="item.key" class="import-result__stat">
@@ -1676,6 +1733,40 @@ onMounted(reload);
 </template>
 
 <style scoped>
+/*
+ * 列宽区间自适应（SPA-21s）：后端声明 minWidth/columnMaxWidth 的列，
+ * 只给这些列的单元格设置上下限与省略，不改整表 table-layout。
+ * Element Plus 整表 auto 会把表头塞进 el-table__body tr，导致「点第一行」的交互全部失效。
+ * 表格固定布局下，单元格宽度仍由列宽决定，这里的上下限只在内容过短/过长时兜底。
+ */
+.entity-list__table :deep(.el-table__header th.entity-list__col-range),
+.entity-list__table :deep(.el-table__body td.entity-list__col-range) {
+  min-width: var(--col-min, 0);
+  max-width: var(--col-max, none);
+}
+
+/* 超过上限后省略，悬浮由 Element Plus 的 show-overflow-tooltip 提供全文 */
+.entity-list__table :deep(th.entity-list__col-range .cell),
+.entity-list__table :deep(td.entity-list__col-range .cell) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 审计日志（SPA-66r）：结论列加粗，配合后端 GetClass 的 success/danger 单元格底色 */
+.entity-list__table--audit :deep(td.entity-list__col-conclusion .cell) {
+  font-weight: 600;
+}
+
+/* 审计日志的详细信息列：多行展示前两行，超出省略，悬浮查看全文 */
+.entity-list__table--audit :deep(td.entity-list__col-detail .cell) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  word-break: break-word;
+}
+
 /* 页面撑满内容区：搜索区、表头固定顶部，分页固定底部，数据行区域内部滚动 */
 .entity-list {
   display: flex;
