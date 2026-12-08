@@ -6,6 +6,7 @@
   "description": "NewLife.Cube.Soybean Playwright E2E tests",
   "scripts": {
     "test:e2e": "playwright test",
+    "test:e2e:mock": "playwright test --config playwright.mock.config.ts",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:report": "playwright show-report"
   },
