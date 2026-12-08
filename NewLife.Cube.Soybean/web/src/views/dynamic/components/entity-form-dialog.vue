@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus';
 import type { FieldError, FieldMapping } from '@newlifex/cube';
 import { isBlankValue } from '@newlifex/cube';
@@ -8,18 +9,20 @@ import { useAuthStore } from '@/store/modules/auth';
 import { registerAiFillTarget } from '@/shared/ai-fill';
 import { groupFieldsByCategory } from '@/shared/field-groups';
 import { getFieldValue } from '@/shared/field-lookup';
+import { buildQueryPrefill, collectFieldMapKeys } from '@/shared/form-prefill';
 import {
+  type FormPreset,
   applyPresetDefaults,
   fieldPatchOf,
   firstEditableGroupIndex,
   isFieldRequired,
   isFieldVisible,
-  isVirtualField,
-  type FormPreset
+  isVirtualField
 } from '@/shared/form-preset';
 import { $t } from '@/locales';
 import { buildTreeRows, formatCell, formatJsonText, getRowValue, isJsonField, resolveImageSrc } from '../shared';
 import IconPicker from './icon-picker.vue';
+import CronEditor from './cron-editor.vue';
 import RolePermissionPicker from './role-permission-picker.vue';
 import AreaSelect from './area-select.vue';
 import FileUploader from './file-uploader.vue';
@@ -53,6 +56,8 @@ interface Props {
   preset?: FormPreset | null;
   /** 后端字段级校验错误（ApiError.fieldErrors），按字段名回填到表单 */
   fieldErrors?: FieldError[];
+  /** 新增时的查询参数预填（如 tenantId）；缺省时从当前路由查询参数推导 */
+  prefill?: Record<string, unknown> | null;
   /** 宽弹窗（列表新增/编辑）：三列栅格 + 底部保存栏；整页表单路由传 false 保持原布局 */
   wide?: boolean;
 }
@@ -67,6 +72,7 @@ const props = withDefaults(defineProps<Props>(), {
   treeData: () => [],
   preset: null,
   fieldErrors: () => [],
+  prefill: undefined,
   wide: true
 });
 
@@ -77,6 +83,7 @@ const emit = defineEmits<{
 
 const formRef = ref<FormInstance>();
 const authStore = useAuthStore();
+const route = useRoute();
 
 /** 角色表单权限列较多，弹窗加宽以便一屏展示 */
 const dialogWidth = computed(() => (/(^|\/)Role$/i.test(props.apiType) ? '980px' : '760px'));
@@ -180,6 +187,11 @@ function isWide(item: FieldMapping) {
 /** 角色权限字段：菜单权限清单专属控件，替代纯文本输入 */
 function isPermissionField(item: FieldMapping) {
   return item.field.name === 'Permission' && /(^|\/)Role$/i.test(props.apiType);
+}
+
+/** Cron 表达式字段（itemType=cron）：用六段编辑器替代纯文本框（SPA-34r） */
+function isCronField(item: FieldMapping) {
+  return (item.field.itemType || '').trim().toLowerCase() === 'cron';
 }
 
 /** 编辑中的角色编号；新增时为 0，权限清单借用当前用户角色拉取菜单 */
@@ -547,6 +559,16 @@ function buildModel() {
         props.preset
       )
     );
+
+    // URL 查询参数预填（如从租户列表成员页「新增」带 tenantId 进入，SPA-63r）
+    const fieldNames = props.fields.map(item => item.field.name);
+    const mapKeys = collectFieldMapKeys(props.fields.map(item => item.field as unknown as Record<string, unknown>));
+    const prefill = props.prefill ?? buildQueryPrefill(route.query as Record<string, unknown>, fieldNames, mapKeys);
+    for (const item of props.fields) {
+      const value = prefill[item.field.name];
+      if (isBlankValue(value)) continue;
+      next[item.field.name] = normalizeForControl(item, value);
+    }
   }
 
   for (const item of props.fields) {
@@ -826,7 +848,10 @@ watch(
               :key="item.field.name"
               :label="fieldLabel(item)"
               :prop="item.field.name"
-              :class="{ 'entity-form__wide': isWide(item) || isPermissionField(item) || isRoleDepartmentField(item) }"
+              :class="{
+                'entity-form__wide':
+                  isWide(item) || isCronField(item) || isPermissionField(item) || isRoleDepartmentField(item)
+              }"
             >
               <ElInput
                 v-if="isView || isVirtualField(item.field)"
@@ -834,6 +859,11 @@ watch(
                 :type="isWide(item) ? 'textarea' : 'text'"
                 :rows="isWide(item) ? (item.widget === 'json' ? 8 : 3) : undefined"
                 disabled
+              />
+              <CronEditor
+                v-else-if="isCronField(item)"
+                v-model="model[item.field.name]"
+                :placeholder="item.field.description"
               />
               <ElInput
                 v-else-if="item.widget === 'readonly'"
@@ -916,11 +946,7 @@ watch(
                 v-model="model[item.field.name]"
                 :unit="(item.props?.unit as 'milliseconds' | 'seconds' | 'minutes' | 'hours') || 'seconds'"
               />
-              <ElColorPicker
-                v-else-if="item.widget === 'color'"
-                v-model="model[item.field.name]"
-                class="w-full"
-              />
+              <ElColorPicker v-else-if="item.widget === 'color'" v-model="model[item.field.name]" class="w-full" />
               <ElInputNumber
                 v-else-if="item.widget === 'mapInput'"
                 v-model="model[item.field.name]"
