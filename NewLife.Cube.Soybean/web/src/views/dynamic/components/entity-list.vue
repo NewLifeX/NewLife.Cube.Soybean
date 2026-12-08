@@ -8,7 +8,7 @@ import type { FieldError, FieldMapping, ToolbarItem } from '@newlifex/cube';
 import { ApiError, EXPORT_FORMATS, resolveUrl } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { $t } from '@/locales';
-import { findFieldKey, getFieldValue, keepFieldKey } from '@/shared/field-lookup';
+import { getFieldValue } from '@/shared/field-lookup';
 import { useAuthStore } from '@/store/modules/auth';
 import { resolveIconName } from '@/utils/icon';
 import {
@@ -24,12 +24,16 @@ import { cellClassList, normalizeColor, resolveCellColor, resolveRowStyle } from
 import { getCellRenderer, getToolbarRenderer } from '@/shared/renderers';
 import { resolvePageUrl } from '@/shared/query';
 import {
+  buildFieldTogglePayload,
   buildSearchControl,
   buildTreeRows,
   canSort,
   formatCell,
   getCellLink,
   getRowValue,
+  isEnableField,
+  isSwitchableBooleanField,
+  joinBatchKeys,
   resolveImageSrc
 } from '../shared';
 import DynamicSearchBar from './search-bar.vue';
@@ -538,13 +542,7 @@ const togglingKeys = ref<Set<string>>(new Set());
 
 /** 列表布尔字段显示为开关：有修改权限且非虚拟/只读列 */
 function isBooleanField(field: FieldMapping) {
-  return (
-    canEdit.value &&
-    !readOnly.value &&
-    (field.field.typeName || '').toLowerCase() === 'boolean' &&
-    field.field.virtual !== true &&
-    field.field.readOnly !== true
-  );
+  return isSwitchableBooleanField(field.field, canEdit.value, readOnly.value);
 }
 
 function toggleKey(field: FieldMapping, row: Record<string, unknown>) {
@@ -559,7 +557,7 @@ function isChecked(field: FieldMapping, row: Record<string, unknown>) {
   return Boolean(getRowValue(row, field.field.name));
 }
 
-/** 启用列走启停接口（带独立操作日志），其余布尔列按字段局部更新 */
+/** 行内开关：后端 Update 为部分更新，只提交主键 + 本字段 */
 async function handleBooleanChange(
   field: FieldMapping,
   row: Record<string, unknown>,
@@ -570,22 +568,17 @@ async function handleBooleanChange(
   const tk = toggleKey(field, row);
   togglingKeys.value = new Set(togglingKeys.value).add(tk);
   try {
-    if ((field.field.name || '').toLowerCase() === 'enable') {
-      await cubeApi.page.postAction(props.type, checked ? 'enableSelect' : 'disableSelect', { keys: key });
+    const payload = buildFieldTogglePayload(page.pkField.value, key, field.field.name, checked);
+    await cubeApi.page.update(props.type, payload, key);
+    if (isEnableField(field.field)) {
       ElMessage.success($t(checked ? 'page.list.enableSuccess' : 'page.list.disableSuccess'));
     } else {
-      // 后端按整实体校验必填项，需先取详情再带全字段提交；沿用详情中的键名避免大小写重复
-      const res = await cubeApi.page.getDetail<Record<string, unknown>>(props.type, key);
-      const detail = (getFieldValue(res, 'data') ?? {}) as Record<string, unknown>;
-      const name = field.field.name;
-      const detailKey = findFieldKey(detail, name) ?? name;
-      const payload = keepFieldKey({ ...detail, [detailKey]: checked }, detailKey);
-      await cubeApi.page.update(props.type, payload, key);
       ElMessage.success($t('common.modifySuccess'));
     }
     await loadData();
   } catch (error) {
-    ElMessage.error(errorText(error));
+    // 业务错误已由请求层统一提示，这里只兜底非 ApiError（网络等）
+    if (!(error instanceof ApiError)) ElMessage.error(errorText(error));
   } finally {
     const next = new Set(togglingKeys.value);
     next.delete(tk);
@@ -738,18 +731,31 @@ async function handleBatchDelete() {
 async function handleBatchEnable(enable: boolean) {
   const keys = selectedKeys.value;
   if (!keys.length) return;
+  const confirmText = enable
+    ? $t('page.list.confirmBatchEnable', { count: keys.length })
+    : $t('page.list.confirmBatchDisable', { count: keys.length });
+  try {
+    await ElMessageBox.confirm(confirmText, $t('common.warning'), { type: 'warning' });
+  } catch {
+    return;
+  }
   try {
     // 后端按逗号串解析 keys（查询串/表单/JSON 均可），数组会被当成单个值忽略
-    await cubeApi.page.postAction(props.type, enable ? 'enableSelect' : 'disableSelect', {
-      keys: keys.map(String).join(','),
+    const res = await cubeApi.page.postAction(props.type, enable ? 'enableSelect' : 'disableSelect', {
+      keys: joinBatchKeys(keys),
     });
-    ElMessage.success($t(enable ? 'page.list.enableSuccess' : 'page.list.disableSuccess'));
+    ElMessage.success(res?.message || $t(enable ? 'page.list.enableSuccess' : 'page.list.disableSuccess'));
     tableRef.value?.clearSelection();
+    selectedRows.value = [];
     await loadData();
   } catch (error) {
-    ElMessage.error(errorText(error));
+    if (error instanceof ApiError) ElMessage.error(error.message || $t('page.list.toolbarFailed'));
+    else ElMessage.error(errorText(error) || $t('page.list.toolbarFailed'));
   }
 }
+
+/** 批量启用/停用只在列表含可切换的 Enable 字段时出现 */
+const showBatchEnable = computed(() => listFields.value.some(field => isEnableField(field.field) && isBooleanField(field)));
 
 /** 当前查询条件（去掉分页/排序），用于“删除全部”和开发工具 */
 const currentConditions = computed(() => {
@@ -1261,15 +1267,18 @@ onMounted(reload);
 
 <template>
   <ElCard class="entity-list" body-class="entity-list__body">
-    <template #header>
-      <div class="flex-y-center justify-between gap-12px">
-        <div class="min-w-0 flex-y-center gap-8px">
-          <span class="truncate text-16px font-bold">{{ title || page.entity.value?.displayName || type }}</span>
-          <ElTag v-if="page.pageSetting.value?.isReadOnly" size="small" type="info">
-            {{ $t('page.list.readOnly') }}
-          </ElTag>
+    <template v-if="!embedded || showToolbar" #header>
+      <div class="entity-list__header">
+        <div v-if="!embedded" class="entity-list__heading">
+          <div class="entity-list__title-row">
+            <span class="entity-list__title" :title="displayTitle">{{ displayTitle }}</span>
+            <ElTag v-if="page.pageSetting.value?.isReadOnly" size="small" type="info">
+              {{ $t('page.list.readOnly') }}
+            </ElTag>
+          </div>
+          <span v-if="menuRemark" class="entity-list__remark" :title="menuRemark">{{ menuRemark }}</span>
         </div>
-        <div v-if="showToolbar" class="flex-y-center flex-wrap justify-end gap-8px">
+        <div v-if="showToolbar" class="entity-list__toolbar">
           <ElButton :loading="loading" @click="reload">
             <SvgIcon icon="mdi:refresh" class="mr-4px text-icon" />
             {{ $t('common.refresh') }}
@@ -1422,8 +1431,8 @@ onMounted(reload);
       <!-- 批量条：选中后浮出，提供批量启用/停用/删除与取消选择 -->
       <div v-if="allowSelect && selectedKeys.length" class="entity-list__batch-bar">
         <span class="font-600">{{ $t('page.list.batchBar', { count: selectedKeys.length }) }}</span>
-        <ElButton size="small" @click="handleBatchEnable(true)">{{ $t('page.list.batchEnable') }}</ElButton>
-        <ElButton size="small" @click="handleBatchEnable(false)">{{ $t('page.list.batchDisable') }}</ElButton>
+        <ElButton v-if="showBatchEnable" size="small" @click="handleBatchEnable(true)">{{ $t('page.list.batchEnable') }}</ElButton>
+        <ElButton v-if="showBatchEnable" size="small" @click="handleBatchEnable(false)">{{ $t('page.list.batchDisable') }}</ElButton>
         <ElButton size="small" type="danger" plain @click="handleBatchDelete">{{ $t('common.batchDelete') }}</ElButton>
         <ElButton size="small" text @click="tableRef?.clearSelection()">{{ $t('page.list.clearSelection') }}</ElButton>
       </div>
@@ -1680,6 +1689,63 @@ onMounted(reload);
   padding-left: 24px;
 }
 
+/* 列表页头：左侧菜单名，右侧菜单描述；窄屏时工具栏换行、描述省略 */
+.entity-list__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.entity-list__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.entity-list__title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.entity-list__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.entity-list__remark {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: right;
+}
+
+.entity-list__toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+  gap: 8px;
+}
+
 .entity-list :deep(.entity-list__body) {
   display: flex;
   flex: 1;
@@ -1822,12 +1888,19 @@ onMounted(reload);
     padding: 10px 12px;
   }
 
-  .entity-list :deep(.el-card__header > div) {
-    flex-wrap: wrap;
+  .entity-list__header {
     align-items: flex-start;
   }
 
-  .entity-list :deep(.el-card__header > div > div:last-child) {
+  .entity-list__heading {
+    flex-basis: 100%;
+  }
+
+  .entity-list__remark {
+    max-width: 50%;
+  }
+
+  .entity-list__toolbar {
     width: 100%;
     justify-content: flex-start;
   }
