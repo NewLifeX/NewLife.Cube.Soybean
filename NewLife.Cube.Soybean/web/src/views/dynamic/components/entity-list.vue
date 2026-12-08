@@ -20,7 +20,7 @@ import {
   setColumnVisible
 } from '@/shared/column-prefs';
 import { cellClassList, normalizeColor, resolveCellColor, resolveRowStyle } from '@/shared/cell-style';
-import { columnWidthStyle, rangeColumnClasses } from '@/shared/column-width';
+import { estimateColumnWidth, rangeColumnClasses, resolveDeclaredColumnWidth } from '@/shared/column-width';
 import { auditColumnClasses, isAuditLogPage, resolvePurposeColumnRange } from '@/shared/audit-layout';
 import { hasChartData } from '@/shared/chart-map';
 import { getCellRenderer, getToolbarRenderer } from '@/shared/renderers';
@@ -296,9 +296,17 @@ function columnRange(field: FieldMapping) {
   return resolvePurposeColumnRange(field.field as unknown as Record<string, unknown>, auditPage.value);
 }
 
-/** 区间列用 CSS 变量承载上下限，不改整表 table-layout */
-function columnStyle(field: FieldMapping) {
-  return columnWidthStyle(columnRange(field));
+/**
+ * 区间列的最终宽度：按表头与当前页内容估算后收敛到 [minWidth, columnMaxWidth]。
+ *
+ * 必须落成具体 `width`——Element Plus 固定布局会按 `width ?? minWidth` 定死列宽，
+ * 只给 `min-width` 再配 CSS `max-width` 时，区间列会一直停在最小值。
+ */
+function columnWidth(field: FieldMapping) {
+  const range = columnRange(field);
+  if (!range) return resolveColumnWidth(field.field);
+  const texts = tableRows.value.map(row => cellText(field, row));
+  return resolveDeclaredColumnWidth(range, field.field.width, estimateColumnWidth(range, columnLabel(field), texts, canSort(field)));
 }
 
 /** 区间列的类名：追加伸缩标记，保留字段自带样式类；审计页的结论/详情列另有用途类 */
@@ -1548,9 +1556,8 @@ onMounted(reload);
           :key="field.field.name"
           :prop="field.field.name"
           :label="columnLabel(field)"
-          :width="resolveColumnWidth(field.field)"
-          :min-width="columnRange(field)?.minWidth ?? columnMinWidth(field)"
-          :style="columnStyle(field)"
+          :width="columnWidth(field)"
+          :min-width="columnMinWidth(field)"
           :align="columnAlign(field)"
           header-align="center"
           :fixed="fixedOf(field)"
@@ -1734,18 +1741,11 @@ onMounted(reload);
 
 <style scoped>
 /*
- * 列宽区间自适应（SPA-21s）：后端声明 minWidth/columnMaxWidth 的列，
- * 只给这些列的单元格设置上下限与省略，不改整表 table-layout。
- * Element Plus 整表 auto 会把表头塞进 el-table__body tr，导致「点第一行」的交互全部失效。
- * 表格固定布局下，单元格宽度仍由列宽决定，这里的上下限只在内容过短/过长时兜底。
+ * 列宽区间自适应（SPA-21s）：后端声明 minWidth/columnMaxWidth 的列，列宽由
+ * `columnWidth()` 按表头 + 当前页内容估算后作为具体 `width` 下发（落在区间内），
+ * 这里只负责「超过上限后省略」的兜底，不改整表 table-layout。
+ * 不再用 `--col-min/--col-max`：ElTableColumn 没有 style prop，透传的样式到不了 th/td。
  */
-.entity-list__table :deep(.el-table__header th.entity-list__col-range),
-.entity-list__table :deep(.el-table__body td.entity-list__col-range) {
-  min-width: var(--col-min, 0);
-  max-width: var(--col-max, none);
-}
-
-/* 超过上限后省略，悬浮由 Element Plus 的 show-overflow-tooltip 提供全文 */
 .entity-list__table :deep(th.entity-list__col-range .cell),
 .entity-list__table :deep(td.entity-list__col-range .cell) {
   overflow: hidden;

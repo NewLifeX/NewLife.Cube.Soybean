@@ -12,10 +12,11 @@ import {
   toMapSearchOptions
 } from '../src/shared/map-provider';
 import {
-  columnWidthStyle,
+  estimateColumnWidth,
   isFixedWidthRange,
   rangeColumnClasses,
-  readColumnWidthRange
+  readColumnWidthRange,
+  resolveDeclaredColumnWidth
 } from '../src/shared/column-width';
 import {
   auditColumnClasses,
@@ -86,13 +87,14 @@ test('SPA-20r 无数据源无映射的纯数值列不渲染搜索项', () => {
   assert.equal(ranged.kind, 'numberRange', '显式区间搜索保留数值区间');
 });
 
-test('SPA-20r 用户实体走 /Cube/UserSearch，其它实体走 /api/{entity}', () => {
+test('SPA-20r 用户实体走 /Cube/UserSearch，其它实体走 /api/Admin/{entity}', () => {
   const user = resolveMapSearchSource(readMapProvider({ mapProvider: { entity: 'User', key: 'Id' } }));
   assert.equal(user?.url, '/Cube/UserSearch');
   assert.equal(user?.keywordParam, 'key');
 
+  // 非 User 实体：真实路由是 /api/{area}/{controller}，Admin 是区域
   const tenant = resolveMapSearchSource(readMapProvider({ mapProvider: { entity: 'Tenant', key: 'Id' } }));
-  assert.equal(tenant?.url, '/api/Tenant');
+  assert.equal(tenant?.url, '/api/Admin/Tenant');
   assert.equal(tenant?.keywordParam, 'q');
   assert.equal(tenant?.withPageSize, true);
 
@@ -151,17 +153,52 @@ test('SPA-21s 只声明一边时补默认上下限，区间相等等价固定宽
   assert.equal(isFixedWidthRange({ minWidth: 100, maxWidth: 100 }), true);
 });
 
-test('SPA-21s 上下限倒置时按 min 收敛，并生成 CSS 变量样式', () => {
+test('SPA-21s 上下限倒置时按 min 收敛，并给出区间列类名', () => {
   assert.deepEqual(readColumnWidthRange({ minWidth: 500, columnMaxWidth: 200 }), {
     minWidth: 500,
     maxWidth: 500
   });
-  assert.deepEqual(columnWidthStyle({ minWidth: 320, maxWidth: 640 }), {
-    '--col-min': '320px',
-    '--col-max': '640px'
-  });
   assert.deepEqual(rangeColumnClasses({ minWidth: 1, maxWidth: 2 }, ['custom']), ['custom', 'entity-list__col-range']);
   assert.deepEqual(rangeColumnClasses(undefined), []);
+});
+
+test('SPA-21s 区间列估算出落在区间内的具体列宽（含日志真实四组）', () => {
+  // 内容短：落在最小值
+  assert.equal(estimateColumnWidth({ minWidth: 320, maxWidth: 640 }, 'Remark', ['ok']), 320);
+  // 内容长：撑到上限，超过上限的文本交给省略 + 悬浮
+  assert.equal(estimateColumnWidth({ minWidth: 320, maxWidth: 640 }, 'Remark', ['长'.repeat(200)]), 640);
+  // 长度介于两者之间：随内容变大，且不再钉死最小值
+  const medium = estimateColumnWidth({ minWidth: 120, maxWidth: 220 }, 'Action', ['中'.repeat(10)]);
+  assert.ok(medium > 120 && medium < 220, `expected 120<${medium}<220`);
+  // 中文按 2 个半角宽度计：4 个汉字应明显宽于同数量的半角字符
+  const cn = estimateColumnWidth({ minWidth: 60, maxWidth: 400 }, 'h', ['中文中文']);
+  const en = estimateColumnWidth({ minWidth: 60, maxWidth: 400 }, 'h', ['abcd']);
+  assert.ok(cn > en, `expected ${cn} > ${en}`);
+  // min === max 等价固定宽度
+  assert.equal(estimateColumnWidth({ minWidth: 100, maxWidth: 100 }, 'h', ['任意很长的内容']), 100);
+
+  // 日志页真实四组：短内容不越过最小值，长内容可越过最小值而不越上限
+  const cases: Array<[number, number]> = [
+    [320, 640],
+    [120, 220],
+    [80, 160],
+    [90, 160]
+  ];
+  for (const [min, max] of cases) {
+    const short = estimateColumnWidth({ minWidth: min, maxWidth: max }, 'H', ['x']);
+    const long = estimateColumnWidth({ minWidth: min, maxWidth: max }, 'H', ['x'.repeat(80)]);
+    assert.equal(short, min);
+    assert.ok(long > min && long <= max, `${min}-${max} -> ${long}`);
+  }
+});
+
+test('SPA-21s 最终列宽以声明宽度优先，否则用估算值', () => {
+  const range = { minWidth: 320, maxWidth: 640 };
+  assert.equal(resolveDeclaredColumnWidth(range, 200, 500), 200, '数字 width 优先');
+  assert.equal(resolveDeclaredColumnWidth(range, 'auto', 500), 500);
+  assert.equal(resolveDeclaredColumnWidth(range, undefined, 900), 640, '估算值越界要收敛');
+  assert.equal(resolveDeclaredColumnWidth(undefined, undefined, 500), undefined, '无区间不声明');
+  assert.equal(resolveDeclaredColumnWidth(range, undefined, undefined), 320);
 });
 
 /* ---------------- SPA-30r 图表入口与离线地图 ---------------- */
@@ -274,8 +311,32 @@ test('SPA-49r 受限时只能改动自己拥有的权限位', () => {
   assert.equal(applyPermissionBatch(3, FLAGS, 'read', viewAdd), 1);
   // 拥有全部位时清空可真正清空
   assert.equal(applyPermissionBatch(3, FLAGS, 'none', all), 0);
-  assert.deepEqual(resolveOwnedFlags(1, FLAGS), [1]);
-  assert.deepEqual(resolveOwnedFlags(-1, FLAGS), [1, 2, 4, 8], '全部权限展开为具体位');
+  // 「自己拥有的位」来自 flags（受限时后端已过滤），全部开放时即全部可授权位
+  assert.deepEqual(resolveOwnedFlags(FLAGS), [1, 2, 4, 8]);
+  assert.deepEqual(
+    resolveOwnedFlags(FLAGS.filter(flag => flag.value === 1)),
+    [1]
+  );
+});
+
+test('SPA-49r 目标角色某菜单 granted=0 时，受限管理员仍可授予自己拥有的位', () => {
+  // 真实响应：受限时 flags 已过滤为自己拥有的位；目标角色该菜单 granted 为 0
+  // （RolePermissionRow 只保留 id/name/displayName/depth/flags，granted 只在树上）
+  const rows: RolePermissionRow[] = [
+    { id: 10, name: 'Tenant', displayName: 'Tenant', depth: 0, flags: FLAGS }
+  ];
+  const map = new Map<number, number>(); // 目标角色当前一个位都没授
+
+  const owned = collectOwnedFlags(rows);
+  assert.deepEqual(owned.get(10), [1, 2, 4, 8], 'owned 来自 flags，而不是目标角色的 grants');
+
+  // 受限 + 授予全部：必须真的授出，而不是因为 granted=0 被算成“无可操作位”而拒绝
+  const granted = applyPermissionBatchToMap(map, rows, 'all', owned);
+  assert.equal(granted.get(10), 15);
+
+  // 受限 + 只读：授出查看位
+  const readOnly = applyPermissionBatchToMap(map, rows, 'read', owned);
+  assert.equal(readOnly.get(10), 1);
 });
 
 test('SPA-49r readRestricted 兼容两种响应包装', () => {
@@ -299,8 +360,8 @@ test('SPA-49r 批量操作应用到整棵树', () => {
   assert.equal(readOnly.get(1), 1);
   assert.equal(readOnly.get(2), 1);
 
-  const owned = collectOwnedFlags(map, rows);
-  assert.deepEqual(owned.get(2), [1, 2]);
+  const owned = collectOwnedFlags(rows);
+  assert.deepEqual(owned.get(2), [1, 2, 4, 8]);
   assert.equal(owned.get(1)?.length, 4);
   // 受限时只读：没有所有权的位按原值保留，可改动的位收敛为查看
   const restricted = applyPermissionBatchToMap(map, rows, 'read', owned);

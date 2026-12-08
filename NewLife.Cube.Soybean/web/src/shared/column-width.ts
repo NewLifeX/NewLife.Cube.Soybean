@@ -3,10 +3,18 @@
  *
  * 后端 `ListField.MinWidth` / `ColumnMaxWidth` 下发为 `minWidth` / `columnMaxWidth`：
  * 声明区间的列按内容在最小与最大之间撑开，超出上限后省略并可悬浮查看全文；
- * 未声明的列保持原宽度，不做整表 auto（Element Plus 整表 auto 会把表头塞进
- * `el-table__body tr`，所有「点第一行」的交互都会失效）。
+ * 未声明的列保持原宽度，不做整表 auto/`table-layout: auto`（Element Plus 整表 auto 会把
+ * 表头塞进 `el-table__body tr`，所有「点第一行」的交互都会失效）。
  *
- * 纯函数，便于单元测试；列宽最终通过 CSS 变量的行内样式落到单元格。
+ * ⚠️ 不能指望 `el-table-column` 上的 `:style` 落到 `th/td`：`ElTableColumn` 没有 `style` prop，
+ * 透传的样式只挂在它渲染的隐藏占位元素上。也不能只给 `min-width` 再用 CSS `max-width` 兜上限，
+ * 因为固定布局会把列宽钉在 `realWidth`（= `width ?? minWidth`），且开了 `show-overflow-tooltip`
+ * 时 `.cell` 宽度被写死为 `realWidth - 1`，区间列永远停在最小值。
+ *
+ * 因此这里按「表头 + 当前页内容」估算一个落在区间内的具体列宽（`estimateColumnWidth`），
+ * 作为 `width` 交给 Element Plus 的画布计算；内容变化（翻页/筛选）后由列表页重新估算。
+ *
+ * 全部为纯函数，便于单元测试。
  */
 import { getFieldValue } from './field-lookup';
 
@@ -24,6 +32,13 @@ const MIN_FLOOR = 60;
 const MAX_CEIL = 1200;
 /** 默认最大宽度：只声明最小值时使用的上限 */
 const DEFAULT_MAX_WIDTH = 420;
+
+/** 文本测量常量：单元格左右内边距合计（Element Plus `.cell` padding 12px × 2） */
+export const CELL_PADDING = 24;
+/** 排序箭头占位 */
+export const SORT_ICON_WIDTH = 18;
+/** 每个半角字符的平均像素 */
+const CHAR_PX = 7.5;
 
 /** 读取正整数；非数字或非正值返回 undefined */
 function positiveInt(value: unknown): number | undefined {
@@ -60,21 +75,42 @@ export function readColumnWidthRange(field: Record<string, unknown> | null | und
   return { minWidth, maxWidth };
 }
 
+/** 单个字符的显示宽度：CJK/全角记 2，其它记 1 */
+function charWidth(char: string): number {
+  const code = char.codePointAt(0) ?? 0;
+  const wide =
+    (code >= 0x1100 && code <= 0x115f) ||
+    (code >= 0x2e80 && code <= 0xa4cf && code !== 0x303f) ||
+    (code >= 0xac00 && code <= 0xd7a3) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xfe30 && code <= 0xfe6f) ||
+    (code >= 0xff00 && code <= 0xff60) ||
+    (code >= 0xffe0 && code <= 0xffe6);
+  return wide ? 2 : 1;
+}
+
 /**
- * 区间列的行内样式：用 CSS 变量承载上下限。
+ * 文本的显示宽度（单位：半角字符）。
  *
- * 表头与单元格分别读取 `--col-min` / `--col-max` 约束自身宽度，
- * 不改变整表 `table-layout`，因此不影响 Element Plus 的固定表头结构。
- *
- * @param range 列宽区间
- * @returns 可绑定到 `:style` 的对象
+ * @param text 文本
+ * @returns 半角字符宽度合计
  */
-export function columnWidthStyle(range: ColumnWidthRange | undefined): Record<string, string> {
-  if (!range) return {};
-  return {
-    '--col-min': `${range.minWidth}px`,
-    '--col-max': `${range.maxWidth}px`
-  };
+export function textDisplayWidth(text: unknown): number {
+  const value = String(text ?? '');
+  let total = 0;
+  // 按码点遍历，避免代理对被拆成两个字符
+  for (const char of value) total += charWidth(char);
+  return total;
+}
+
+/** 文本 + 内边距对应的像素宽度 */
+function pixelsOf(text: unknown): number {
+  return Math.ceil(textDisplayWidth(text) * CHAR_PX) + CELL_PADDING;
+}
+
+/** 把宽度收敛到区间内 */
+function clamp(value: number, range: ColumnWidthRange): number {
+  return Math.max(range.minWidth, Math.min(range.maxWidth, Math.round(value)));
 }
 
 /**
@@ -88,12 +124,69 @@ export function isFixedWidthRange(range: ColumnWidthRange | undefined): boolean 
 }
 
 /**
- * 区间列的单元格类名。
+ * 估算区间列的列宽。
  *
- * 有区间即加 `entity-list__col-range`，再由 `--col-min/--col-max` 分别决定
- * 下限与上限；与字段自带的样式类合并，保持原有着色等效果。
+ * 取「表头宽度」与「当前页内容最长值」的较大者，再收敛到 [minWidth, maxWidth]：
+ * - 内容短时落在最小值；
+ * - 内容长时撑开到上限，超过上限的文本由 `show-overflow-tooltip` 省略并可悬浮看全文；
+ * - `minWidth === maxWidth` 时等价固定宽度。
  *
- * @param field 字段元数据
+ * 中文/全角字符按 2 个半角宽度计，避免中文列被明显估窄。
+ *
+ * @param range 列宽区间（未声明的列不需要估算）
+ * @param header 表头文字
+ * @param cellTexts 当前页该列的单元格文本
+ * @param sortable 是否可排序（占用排序箭头宽度）
+ * @returns 具体列宽（像素）
+ */
+export function estimateColumnWidth(
+  range: ColumnWidthRange,
+  header: unknown,
+  cellTexts: readonly unknown[] = [],
+  sortable = false
+): number {
+  const icon = sortable ? SORT_ICON_WIDTH : 0;
+  let widest = pixelsOf(header) + icon;
+
+  for (const text of cellTexts) {
+    if (text === undefined || text === null || text === '') continue;
+    const width = pixelsOf(text);
+    // 已超过上限就不必继续测量：长文本一律截断
+    if (width >= range.maxWidth) return range.maxWidth;
+    if (width > widest) widest = width;
+  }
+
+  return clamp(widest, range);
+}
+
+/**
+ * 解析列的最终宽度。
+ *
+ * 后端显式声明了数字 `width` 时以它为准；声明了 `'auto'` 或只声明了区间时使用估算宽度；
+ * 两者都没有返回 undefined（交给 Element Plus 默认布局）。
+ *
+ * @param range 列宽区间
+ * @param declaredWidth 字段声明的宽度（数值或 'auto'）
+ * @param estimate 估算宽度（仅区间列使用）
+ * @returns 列宽像素；undefined 表示不做声明
+ */
+export function resolveDeclaredColumnWidth(
+  range: ColumnWidthRange | undefined,
+  declaredWidth: number | 'auto' | undefined,
+  estimate?: number
+): number | undefined {
+  if (typeof declaredWidth === 'number' && declaredWidth > 0) return Math.round(declaredWidth);
+  if (!range) return undefined;
+  if (estimate !== undefined && Number.isFinite(estimate)) return clamp(estimate, range);
+  return range.minWidth;
+}
+
+/**
+ * 区间列的类名：与字段自带样式类合并，保持原有着色等效果。
+ *
+ * 区间列额外带 `entity-list__col-range`，用于给单元格加省略样式。
+ *
+ * @param range 列宽区间
  * @param extraClasses 字段自带类名（`field.class` 拆分结果）
  * @returns 类名数组
  */
