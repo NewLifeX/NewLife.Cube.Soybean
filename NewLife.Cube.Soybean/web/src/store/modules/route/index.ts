@@ -6,6 +6,8 @@ import type { ElegantConstRoute, RouteKey } from '@elegant-router/types';
 import { router } from '@/router';
 import { cubeApi } from '@/api/cube';
 import { getFieldValue } from '@/shared/field-lookup';
+import type { MenuSearchNode } from '@/shared/menu-search';
+import { createAuthRouteInitializer } from '@/shared/auth-route-init';
 import { SetupStoreId } from '@/enum';
 import { createStaticRoutes } from '@/router/routes';
 import { collectRoutePaths, createCubeMenus, createCubeRoutes } from '@/router/cube-routes';
@@ -40,6 +42,26 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
   /** 当前用户可访问的全部菜单路径 */
   let cubePaths = new Set<string>();
 
+  /** 后端 MenuTree 原始节点（保留 remark 与隐藏菜单，供页头按 URL 匹配） */
+  const menuTree = shallowRef<MenuSearchNode[]>([]);
+
+  /**
+   * 登录后路由初始化（用户信息 → 菜单树 → 注册路由）：
+   * 并发调用共享同一次初始化；登出/重置开始后，在途结果被丢弃且不会启动新的初始化
+   */
+  const authRouteInitializer = createAuthRouteInitializer({
+    hasUserInfo: () => Boolean(authStore.userInfo.userId),
+    loadUserInfo: () => authStore.initUserInfo(),
+    loadMenuTree: () => cubeApi.menu.getMenuTree(),
+    applyMenuTree: applyCubeMenuTree,
+    onMenuTreeFailed: () => authStore.resetStore()
+  });
+
+  /** 登出/重置开始时调用：使在途初始化失效，重置完成前不再初始化 */
+  function cancelMenuTreeLoad() {
+    authRouteInitializer.close();
+  }
+
   const removeRouteFns: (() => void)[] = [];
 
   /** Global menus */
@@ -66,6 +88,8 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
 
   /** Reset store */
   async function resetStore() {
+    cancelMenuTreeLoad();
+
     const routeStore = useRouteStore();
 
     routeStore.$reset();
@@ -74,10 +98,16 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
 
     menus.value = [];
     authRoutes.value = [];
+    menuTree.value = [];
     cubePaths = new Set();
 
     // after reset store, need to re-init constant route
-    await initConstantRoute();
+    try {
+      await initConstantRoute();
+    } finally {
+      // 重置完成，允许再次登录后重新初始化
+      authRouteInitializer.open();
+    }
   }
 
   /** Reset vue routes */
@@ -103,40 +133,30 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
 
   /** Init auth route */
   async function initAuthRoute() {
-    // check if user info is initialized
-    if (!authStore.userInfo.userId) {
-      await authStore.initUserInfo();
-    }
-
-    await initCubeAuthRoute();
+    await authRouteInitializer.init();
 
     tabStore.initHomeTab();
   }
 
-  /** 拉取魔方菜单树并注册动态路由 */
-  async function initCubeAuthRoute() {
-    try {
-      const res = await cubeApi.menu.getMenuTree();
-      const tree = getFieldValue(res, 'data') ?? res.data;
-      const { routes } = createCubeRoutes(Array.isArray(tree) ? tree : []);
+  /** 回写菜单树并注册动态路由 */
+  function applyCubeMenuTree(res: Awaited<ReturnType<typeof cubeApi.menu.getMenuTree>>) {
+    const tree = getFieldValue(res, 'data') ?? res.data;
+    menuTree.value = Array.isArray(tree) ? (tree as MenuSearchNode[]) : [];
+    const { routes } = createCubeRoutes(Array.isArray(tree) ? tree : []);
 
-      authRoutes.value = routes;
+    authRoutes.value = routes;
 
-      const sortedRoutes = sortRoutesByOrder(routes);
-      const vueRoutes = transformElegantRoutesToVueRoutes(sortedRoutes, layouts, views);
+    const sortedRoutes = sortRoutesByOrder(routes);
+    const vueRoutes = transformElegantRoutesToVueRoutes(sortedRoutes, layouts, views);
 
-      resetVueRoutes();
-      addRoutesToVueRouter(vueRoutes);
+    resetVueRoutes();
+    addRoutesToVueRouter(vueRoutes);
 
-      menus.value = createCubeMenus(sortedRoutes);
-      cacheRoutes.value = getCacheRouteNames(vueRoutes);
-      cubePaths = collectRoutePaths(routes);
+    menus.value = createCubeMenus(sortedRoutes);
+    cacheRoutes.value = getCacheRouteNames(vueRoutes);
+    cubePaths = collectRoutePaths(routes);
 
-      setIsInitAuthRoute(true);
-    } catch {
-      // 菜单获取失败，回到登录页
-      await authStore.resetStore();
-    }
+    setIsInitAuthRoute(true);
   }
 
   /**
@@ -206,6 +226,8 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
     resetStore,
     routeHome,
     menus,
+    menuTree,
+    cancelMenuTreeLoad,
     searchMenus,
     updateGlobalMenusByLocale,
     cacheRoutes,

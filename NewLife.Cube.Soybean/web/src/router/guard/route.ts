@@ -132,6 +132,9 @@ async function initRoute(to: RouteLocationNormalized): Promise<RouteLocationRaw 
     // initialize the auth route
     await routeStore.initAuthRoute();
 
+    // 初始化被登出/失败中断时动态路由尚未注册：不能按“已注册”重定向回原地址，否则会反复落入 not-found
+    if (!routeStore.isInitAuthRoute) return undefined;
+
     // the route is captured by the "not-found" route because the auth route is not initialized
     // after the auth route is initialized, redirect to the original route
     if (isNotFoundRoute) {

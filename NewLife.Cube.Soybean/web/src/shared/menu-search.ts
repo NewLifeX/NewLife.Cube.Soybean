@@ -21,6 +21,8 @@ export interface MenuSearchNode {
   icon?: string;
   /** 是否可见 */
   visible?: boolean;
+  /** 菜单描述（/Cube/MenuTree 的 remark），列表页头右侧展示 */
+  remark?: string;
   /** 子菜单 */
   children?: MenuSearchNode[];
 }
@@ -49,6 +51,127 @@ function routePath(url: string | undefined): string {
   if (!text || text.startsWith('~') || text === '#' || /^(https?:)?\/\//i.test(text)) return '';
   const path = text.split('?')[0];
   return path.startsWith('/') ? path : `/${path}`;
+}
+
+/** 菜单路径匹配结果 */
+export interface MenuMatch {
+  /** 命中的菜单节点 */
+  node: MenuSearchNode;
+  /** 菜单原始地址 */
+  path: string;
+  /** 菜单名（displayName 优先，回退 name） */
+  title: string;
+  /** 菜单描述（已去首尾空白；无描述为空串） */
+  remark: string;
+}
+
+/** 规范化用于匹配的路径：去查询串/哈希、统一前斜杠、去尾斜杠、忽略大小写 */
+function matchPath(value: string | undefined | null): string {
+  const text = String(value ?? '').trim();
+  if (!text || text.startsWith('~') || text === '#' || /^(https?:)?\/\//i.test(text)) return '';
+
+  const raw = text.split(/[?#]/)[0].trim();
+  if (!raw) return '';
+
+  let path = raw.startsWith('/') ? raw : `/${raw}`;
+  path = path.replace(/\/{2,}/g, '/');
+  if (path.length > 1) path = path.replace(/\/+$/, '');
+
+  return path.toLowerCase();
+}
+
+/**
+ * 菜单是否可见（侧栏与页头共用）：后端下发的 visible/Visible 大小写不一致，统一按字段兼容读取；
+ * 缺失视为不可见
+ */
+export function isMenuVisible(node: unknown): boolean {
+  return Boolean(getFieldValue(node, 'visible'));
+}
+
+/**
+ * 前缀兜底的段数：叶子页面的子路由（如 /Admin/User/Add）可落到叶子菜单。
+ * 路由地址就是菜单地址（vue-router 已剥离部署 base），不需要后缀匹配，
+ * 后缀匹配还会让 /Admin/Ghost 误配到另一分支的 /Other/Admin/Ghost。
+ */
+function matchSegments(path: string, target: string): number {
+  return target.startsWith(`${path}/`) ? path.split('/').filter(Boolean).length : 0;
+}
+
+/** 是否含子菜单：分组节点只允许精确匹配，不参与前缀兜底 */
+function hasChildMenus(node: MenuSearchNode): boolean {
+  const children = getFieldValue(node, 'children');
+  return Array.isArray(children) && children.length > 0;
+}
+
+interface MenuPathCandidate {
+  item: MenuSearchItem;
+  tier: number;
+  segments: number;
+  length: number;
+  visible: number;
+}
+
+/** 把单个菜单项转换为匹配候选；分组节点只保留精确匹配，不匹配时返回 undefined */
+function toPathCandidate(item: MenuSearchItem, target: string): MenuPathCandidate | undefined {
+  const path = matchPath(item.path);
+  if (!path) return undefined;
+
+  const visible = isMenuVisible(item.node) ? 1 : 0;
+  if (path === target) {
+    return { item, tier: 2, segments: Number.MAX_SAFE_INTEGER, length: path.length, visible };
+  }
+
+  // 有子菜单的节点只是分组（如 /Admin），不能把未知子路径 /Admin/Ghost 兜底到分组
+  if (hasChildMenus(item.node)) return undefined;
+
+  const segments = matchSegments(path, target);
+  if (!segments) return undefined;
+
+  return { item, tier: 1, segments, length: path.length, visible };
+}
+
+/** 判断候选是否优于当前最佳：精确优先，其次匹配段数、地址长度、可见菜单 */
+function isBetterCandidate(candidate: MenuPathCandidate, best: MenuPathCandidate | undefined): boolean {
+  if (!best) return true;
+  if (candidate.tier !== best.tier) return candidate.tier > best.tier;
+  if (candidate.segments !== best.segments) return candidate.segments > best.segments;
+  if (candidate.length !== best.length) return candidate.length > best.length;
+  return candidate.visible > best.visible;
+}
+
+/**
+ * 按当前路由地址匹配菜单树节点。
+ *
+ * 匹配优先级：完整地址优先于前缀；前缀兜底中，匹配段数越多、地址越长越优先；
+ * 同一地址有重复菜单时优先可见菜单，隐藏菜单仅在无可见项时兜底。
+ * 含子菜单的分组节点只参与精确匹配，不会把未知子路径兜底到分组。
+ * 这样 `/Admin/User` 不会被子级菜单 `/Admin` 抢先命中，`/Admin/Ghost` 也不会落到 `/Admin`。
+ *
+ * @param menus 菜单树（可含隐藏菜单）
+ * @param currentPath 当前路由地址
+ * @returns 命中菜单；地址为空或无匹配时返回 undefined
+ */
+export function resolveMenuByPath(menus: MenuSearchNode[], currentPath: string): MenuMatch | undefined {
+  const target = matchPath(currentPath);
+  if (!target) return undefined;
+
+  let best: MenuPathCandidate | undefined;
+  for (const item of flattenSearchMenus(menus)) {
+    const candidate = toPathCandidate(item, target);
+    if (candidate && isBetterCandidate(candidate, best)) best = candidate;
+  }
+
+  if (!best) return undefined;
+
+  const node = best.item.node;
+  // 显示名为空白时回退菜单名
+  const title =
+    [getFieldValue(node, 'displayName'), getFieldValue(node, 'name')]
+      .map(value => String(value ?? '').trim())
+      .find(Boolean) ?? '';
+  const remark = String(getFieldValue(node, 'remark') ?? '').trim();
+
+  return { node, path: best.item.path, title, remark };
 }
 
 /** 收集全部叶子菜单（有 URL 且非外部链接），保留父级路径 */

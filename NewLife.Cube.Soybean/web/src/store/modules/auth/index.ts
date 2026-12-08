@@ -75,6 +75,9 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
 
   /** Reset auth store */
   async function resetStore() {
+    // 登出异步开始时就让在途菜单初始化失效、并拒绝新的初始化，避免旧菜单在重置之后回写
+    routeStore.cancelMenuTreeLoad();
+
     recordUserId();
 
     // 通知后端注销（令牌已失效时静默忽略）
@@ -321,16 +324,22 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
     }
   }
 
+  /**
+   * 补全用户信息。失败时登出（不等待，避免在路由守卫内互相等待）；
+   * resetStore 的首个同步步骤会使在途菜单初始化失效，所以调用方拿到 false 时不会再初始化菜单。
+   *
+   * @returns 是否成功拿到用户信息
+   */
   async function initUserInfo() {
-    const hasToken = getToken();
+    if (!getToken()) return false;
 
-    if (hasToken) {
-      const pass = await getUserInfo();
+    const pass = await getUserInfo();
 
-      if (!pass) {
-        resetStore();
-      }
+    if (!pass) {
+      resetStore();
     }
+
+    return pass;
   }
 
   return {
