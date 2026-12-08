@@ -83,8 +83,9 @@ export function resolveMapSearchSource(provider: MapProviderMeta | null | undefi
   }
   const entity = (provider.entity ?? '').trim();
   if (!entity) return null;
-  // 实体名转小写路径段：/api/Tenant → /api/tenant
-  return { url: `/api/${entity}`, keywordParam: 'q', withPageSize: true };
+  // 实体列表路由是 /api/{area}/{controller}，Admin 是区域而不是控制器：
+  // 实测 /api/Tenant 404、/api/Admin/Tenant 200
+  return { url: `/api/Admin/${entity}`, keywordParam: 'q', withPageSize: true };
 }
 
 /**
