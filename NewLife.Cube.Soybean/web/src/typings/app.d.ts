@@ -458,6 +458,8 @@ declare namespace App {
           clearSelection: string;
           batchEnable: string;
           batchDisable: string;
+          confirmBatchEnable: string;
+          confirmBatchDisable: string;
           restore: string;
           restoreConfirm: string;
           restoreSuccess: string;

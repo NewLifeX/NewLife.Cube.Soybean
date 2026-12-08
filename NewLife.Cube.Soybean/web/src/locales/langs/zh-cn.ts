@@ -193,6 +193,8 @@ const local: App.I18n.Schema = {
       readOnly: '只读',
       selected: '已选 {count} 项',
       confirmBatchDelete: '确认删除选中的 {count} 项吗？',
+      confirmBatchEnable: '确认启用选中的 {count} 项吗？',
+      confirmBatchDisable: '确认停用选中的 {count} 项吗？',
       enableSuccess: '启用成功',
       disableSuccess: '禁用成功',
       chart: '图表',

@@ -193,6 +193,8 @@ const local: App.I18n.Schema = {
       readOnly: 'Read only',
       selected: '{count} selected',
       confirmBatchDelete: 'Delete the selected {count} item(s)?',
+      confirmBatchEnable: 'Enable the selected {count} item(s)?',
+      confirmBatchDisable: 'Disable the selected {count} item(s)?',
       enableSuccess: 'Enabled successfully',
       disableSuccess: 'Disabled successfully',
       chart: 'Chart',

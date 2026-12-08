@@ -209,6 +209,42 @@ export function canSort(field: FieldMapping) {
   return !field.field.virtual && !field.field.url;
 }
 
+/** 列表里“启用/停用”开关对应的字段名（只认 Enable，其它布尔列不给开关语义） */
+const ENABLE_FIELD = 'enable';
+
+/** 字段是否启用列（只认 Enable，大小写不敏感） */
+export function isEnableField(field: DataField): boolean {
+  return (field.name || '').toLowerCase() === ENABLE_FIELD;
+}
+
+/** 布尔字段能否在列表行内切换：有编辑权限、页面可写、非虚拟/只读列 */
+export function isSwitchableBooleanField(field: DataField, canEdit: boolean, readOnly: boolean): boolean {
+  return (
+    canEdit &&
+    !readOnly &&
+    (field.typeName || '').toLowerCase() === 'boolean' &&
+    field.virtual !== true &&
+    field.readOnly !== true
+  );
+}
+
+/**
+ * 行内开关的部分更新载荷
+ *
+ * 后端 Update 是部分更新（只覆盖请求 JSON 顶层字段），所以只提交主键 + 本字段，
+ * 不必先取详情再整实体回写。主键字段名冲突时以主键为准。
+ */
+export function buildFieldTogglePayload(keyName: string, key: string, fieldName: string, value: boolean) {
+  const payload: Record<string, unknown> = { [keyName]: key };
+  if (fieldName && fieldName !== keyName) payload[fieldName] = value;
+  return payload;
+}
+
+/** 批量启停的 keys：后端按逗号串解析，数组会被当成单个值忽略 */
+export function joinBatchKeys(keys: unknown[]) {
+  return keys.map(String).join(',');
+}
+
 /** JSON 字段判定 */
 export function isJsonField(field: DataField): boolean {
   return (field.itemType ?? '').trim().toLowerCase() === 'json';
