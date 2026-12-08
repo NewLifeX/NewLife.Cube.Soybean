@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
 import { cubeApi } from '@/api/cube';
 import { getFieldValue } from '@/shared/field-lookup';
 import { $t } from '@/locales';
@@ -262,29 +261,6 @@ async function refreshAll() {
   await Promise.all([loadSystemInfo(), loadServerVars(), loadProcesses(), loadAssemblies(), loadMenuTree()]);
 }
 
-async function memoryFree() {
-  try {
-    await cubeApi.page.getAction('Admin/Index', 'MemoryFree');
-    ElMessage.success($t('serverInfo.memoryFreeSuccess'));
-    await loadSystemInfo();
-  } catch {
-    // 请求层已提示错误
-  }
-}
-
-async function restart() {
-  try {
-    await ElMessageBox.confirm($t('serverInfo.restartConfirm'), $t('serverInfo.restartTitle'), {
-      confirmButtonText: $t('common.confirm'),
-      cancelButtonText: $t('common.cancel'),
-      type: 'warning'
-    });
-    await cubeApi.page.postAction('Admin/Index', 'Restart');
-  } catch {
-    // 取消或错误已处理
-  }
-}
-
 onMounted(refreshAll);
 </script>
 
@@ -397,8 +373,6 @@ onMounted(refreshAll);
               clearable
               @change="loadAssemblies"
             />
-            <ElButton type="warning" @click="memoryFree">{{ $t('serverInfo.memoryFree') }}</ElButton>
-            <ElButton type="danger" @click="restart">{{ $t('serverInfo.restart') }}</ElButton>
           </div>
         </div>
       </template>
