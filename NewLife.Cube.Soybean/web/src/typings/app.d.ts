@@ -1296,11 +1296,6 @@ declare namespace App {
         size: string;
         assemblies: string;
         filterAssemblies: string;
-        memoryFree: string;
-        memoryFreeSuccess: string;
-        restart: string;
-        restartConfirm: string;
-        restartTitle: string;
         assemblyName: string;
         assemblyTitle: string;
         fileVersion: string;
