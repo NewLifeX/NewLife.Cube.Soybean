@@ -204,20 +204,18 @@ export function readRestricted(payload: unknown): boolean {
 }
 
 /**
- * 受限模式下由当前值推算「自己拥有的权限位」。
+ * 受限模式下「自己拥有的权限位」。
  *
- * 没有独立的下发字段时，只能改自己已有的位——即当前值里已勾选的位。
- * 菜单未授权时没有任何可操作的位，因此返回空集合。
+ * 依据是 `flags`，**不是**目标角色当前的 `granted`：受限时后端已把 `flags` 过滤成
+ * 当前用户拥有的位，而目标角色在某个菜单上的授权往往是 0 位（真实响应里大量节点 `granted:0`）。
+ * 若拿 `granted` 当「自己拥有的位」，租户管理员就无法给该角色新增任何该菜单权限。
  *
- * @param granted 当前权限位（可为“全部”）
- * @param applicable 该菜单可授权位
- * @returns 自己拥有的位值集合
+ * @param applicable 该菜单可授权位（受限时后端已过滤）
+ * @returns 自己拥有的位值集合；不受限时应传 undefined 而不是调用本函数
  */
-export function resolveOwnedFlags(granted: number | null | undefined, applicable: MenuPermissionFlag[]): number[] {
+export function resolveOwnedFlags(applicable: MenuPermissionFlag[]): number[] {
   const flags = applicable ?? [];
-  if (!flags.length) return [];
-  const bits = expandGranted(granted, flags);
-  return flags.filter(flag => (bits & flag.value) === flag.value).map(flag => flag.value);
+  return flags.map(flag => flag.value);
 }
 
 /**
@@ -312,17 +310,16 @@ export function applyPermissionBatchToMap(
 /**
  * 受限模式下每菜单「自己拥有的位」。
  *
- * @param map 当前权限映射
+ * 来源是该菜单的 `flags`（受限时后端已过滤为当前用户拥有的位），与目标角色
+ * 当前的授权无关——否则目标角色某菜单一个位都没授时，管理员将无法给它补授。
+ *
  * @param rows 扁平化后的权限行
  * @returns 菜单编号 → 拥有位
  */
-export function collectOwnedFlags(
-  map: Map<number, number> | null | undefined,
-  rows: RolePermissionRow[]
-): Map<number, number[]> {
+export function collectOwnedFlags(rows: RolePermissionRow[]): Map<number, number[]> {
   const result = new Map<number, number[]>();
   for (const row of rows ?? []) {
-    result.set(row.id, resolveOwnedFlags(map?.get(row.id), row.flags));
+    result.set(row.id, resolveOwnedFlags(row.flags));
   }
   return result;
 }

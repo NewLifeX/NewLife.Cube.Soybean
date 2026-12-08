@@ -50,7 +50,7 @@ const grants = ref<Map<number, number>>(parsePermissionString(props.modelValue))
 const restricted = ref(false);
 
 /** 受限时每菜单自己拥有的位；不受限为 null */
-const ownedByMenu = computed(() => (restricted.value ? collectOwnedFlags(grants.value, rows.value) : null));
+const ownedByMenu = computed(() => (restricted.value ? collectOwnedFlags(rows.value) : null));
 
 /** 某权限位能否改动 */
 function canChange(menuId: number, flag: number) {
