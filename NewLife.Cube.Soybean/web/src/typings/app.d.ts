@@ -306,6 +306,8 @@ declare namespace App {
         updateCancel: string;
       };
       common: {
+        loadFailed: string;
+        operationFailed: string;
         action: string;
         add: string;
         addSuccess: string;
@@ -326,6 +328,8 @@ declare namespace App {
         error: string;
         index: string;
         keywordSearch: string;
+        enabled: string;
+        disabled: string;
         logout: string;
         logoutConfirm: string;
         lookForward: string;
@@ -440,6 +444,8 @@ declare namespace App {
           chartTitle: string;
           chartEmpty: string;
           chartFailed: string;
+          chartMapLoading: string;
+          mapSearchFailed: string;
           toolbarFailed: string;
           exportFailed: string;
           importFailed: string;
@@ -450,6 +456,7 @@ declare namespace App {
           columnUp: string;
           columnDown: string;
           columnReset: string;
+          developBackupConfirm: string;
           contract: string;
           deleteAll: string;
           deleteAllConfirm: string;
@@ -514,12 +521,17 @@ declare namespace App {
           permissionMenu: string;
           permissionGranted: string;
           permissionHint: string;
+          permissionGrantAll: string;
+          permissionGrantRead: string;
+          permissionRevokeAll: string;
+          permissionRestricted: string;
           permissionNone: string;
           permissionLoadFailed: string;
           rootMenu: string;
           upload: string;
           chooseFile: string;
           jsonInvalid: string;
+          compactJson: string;
           color: string;
           clear: string;
           uploadSuccess: string;
@@ -1460,6 +1472,63 @@ declare namespace App {
       };
       datatable: {
         itemCount: string;
+      };
+      mapSearch: {
+        placeholder: string;
+      };
+      cron: {
+        placeholder: string;
+        expression: string;
+        incomplete: string;
+        joiner: string;
+        anyWeek: string;
+        everyUnit: string;
+        anyUnit: string;
+        everyStep: string;
+        rangeUnit: string;
+        listUnit: string;
+        atUnit: string;
+        seg: Record<'second' | 'minute' | 'hour' | 'day' | 'month' | 'week', string>;
+        unit: Record<'second' | 'minute' | 'hour' | 'day' | 'month' | 'week', string>;
+        weekSun: string;
+        weekMon: string;
+        weekTue: string;
+        weekWed: string;
+        weekThu: string;
+        weekFri: string;
+        weekSat: string;
+        presetEveryMinute: string;
+        presetEvery5Minutes: string;
+        presetEveryHour: string;
+        presetEveryDay9: string;
+        presetWorkday9: string;
+        presetMonday9: string;
+        presetMonthly1: string;
+      };
+      tenantMember: {
+        title: string;
+        subtitle: string;
+        noTenantTitle: string;
+        noTenantDesc: string;
+        backTenants: string;
+        standardList: string;
+        user: string;
+        userName: string;
+        userPlaceholder: string;
+        roles: string;
+        rolesPlaceholder: string;
+        status: string;
+        enable: string;
+        disable: string;
+        joined: string;
+        add: string;
+        addSuccess: string;
+        needUser: string;
+        remove: string;
+        removeConfirm: string;
+        removeSuccess: string;
+        adminProtected: string;
+        empty: string;
       };
     };
 
