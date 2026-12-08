@@ -43,6 +43,8 @@ export interface RolePermissionRow {
   depth: number;
   /** 该菜单可授予的权限位 */
   flags: MenuPermissionFlag[];
+  /** 受限（租户管理员）时只能改动的权限位；缺省表示可改全部 */
+  ownedFlags?: number[];
 }
 
 /** 菜单授权勾选状态 */
@@ -62,7 +64,7 @@ function readFlag(raw: unknown): MenuPermissionFlag | null {
 /** 扁平化角色权限树 */
 export function flattenRolePermissionTree(
   nodes: RolePermissionNode[] | null | undefined,
-  depth = 0,
+  depth = 0
 ): RolePermissionRow[] {
   const rows: RolePermissionRow[] = [];
   for (const node of nodes ?? []) {
@@ -80,7 +82,9 @@ export function flattenRolePermissionTree(
     rows.push({ id, name, displayName, depth, flags });
 
     const children = getFieldValue(node, 'children');
-    rows.push(...flattenRolePermissionTree(Array.isArray(children) ? (children as RolePermissionNode[]) : null, depth + 1));
+    rows.push(
+      ...flattenRolePermissionTree(Array.isArray(children) ? (children as RolePermissionNode[]) : null, depth + 1)
+    );
   }
 
   return rows;
@@ -114,7 +118,7 @@ export function isMenuFlagGranted(granted: number | null | undefined, flag: numb
 /** 整行授权勾选状态 */
 export function getPermissionCheckState(
   granted: number | null | undefined,
-  applicable: MenuPermissionFlag[],
+  applicable: MenuPermissionFlag[]
 ): PermissionCheckState {
   const flags = applicable ?? [];
   if (!flags.length) return 'none';
@@ -140,7 +144,7 @@ export function toggleMenuPermissionFlag(
   menuId: number,
   applicable: MenuPermissionFlag[],
   flag: number,
-  enabled: boolean,
+  enabled: boolean
 ): Map<number, number> {
   const next = new Map(map ?? []);
   const bits = enabled
@@ -157,7 +161,7 @@ export function setMenuPermission(
   map: Map<number, number>,
   menuId: number,
   applicable: MenuPermissionFlag[],
-  granted: boolean,
+  granted: boolean
 ): Map<number, number> {
   const next = new Map(map ?? []);
   if (!granted) {
@@ -179,4 +183,146 @@ export function serializePermissionString(map: Map<number, number> | null | unde
     .sort(([a], [b]) => a - b)
     .map(([id, flags]) => `${id}#${flags}`)
     .join(',');
+}
+
+/* ---------------- 整菜单批量操作（SPA-49r） ---------------- */
+
+/**
+ * 核对权限树响应里的受限标记（租户管理员）。
+ *
+ * 兼容 `{ restricted: true }` 与 `{ data: { restricted: true } }` 两种包装。
+ *
+ * @param payload PermissionTree 响应
+ * @returns 是否受限
+ */
+export function readRestricted(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  const direct = getFieldValue(payload, 'restricted');
+  if (direct !== undefined) return direct === true;
+
+  return getFieldValue(getFieldValue(payload, 'data'), 'restricted') === true;
+}
+
+/**
+ * 受限模式下由当前值推算「自己拥有的权限位」。
+ *
+ * 没有独立的下发字段时，只能改自己已有的位——即当前值里已勾选的位。
+ * 菜单未授权时没有任何可操作的位，因此返回空集合。
+ *
+ * @param granted 当前权限位（可为“全部”）
+ * @param applicable 该菜单可授权位
+ * @returns 自己拥有的位值集合
+ */
+export function resolveOwnedFlags(granted: number | null | undefined, applicable: MenuPermissionFlag[]): number[] {
+  const flags = applicable ?? [];
+  if (!flags.length) return [];
+  const bits = expandGranted(granted, flags);
+  return flags.filter(flag => (bits & flag.value) === flag.value).map(flag => flag.value);
+}
+
+/**
+ * 整菜单批量操作类型。
+ *
+ * - `all`：全部权限（受限时只补自己拥有的位）
+ * - `read`：只读权限（只保留查看位）
+ * - `none`：清空权限（受限时保留自己拥有的位）
+ */
+export type PermissionBatchKind = 'all' | 'read' | 'none';
+
+/** 只读（查看）位值 */
+export const PERMISSION_READ_FLAGS: readonly number[] = [0x01];
+
+/**
+ * 判断某菜单的某权限位在受限模式下能否改动。
+ *
+ * @param flag 权限位
+ * @param ownedFlags 自己拥有的位；undefined 表示不受限
+ * @returns 是否可改
+ */
+export function canChangeMenuFlag(flag: number, ownedFlags?: number[]): boolean {
+  if (ownedFlags === undefined) return true;
+  return ownedFlags.includes(flag);
+}
+
+/**
+ * 对单个菜单求批量操作后的权限位。
+ *
+ * @param granted 当前权限位
+ * @param applicable 该菜单可授权位
+ * @param kind 批量操作类型
+ * @param ownedFlags 受限时自己拥有的位；undefined 表示不受限
+ * @returns 新的权限位；0 表示取消授权
+ */
+export function applyPermissionBatch(
+  granted: number | null | undefined,
+  applicable: MenuPermissionFlag[],
+  kind: PermissionBatchKind,
+  ownedFlags?: number[]
+): number {
+  const flags = Array.isArray(applicable) ? applicable : [];
+  if (!flags.length) return 0;
+  const current = expandGranted(granted, flags);
+
+  // 每个可授权位分别判断：受限时无权改动的位保持原值（既不能加也不能删）
+  const changed: number[] = [];
+  for (let index = 0; index < flags.length; index += 1) {
+    const flag = flags[index];
+    const value = flag ? Number(flag.value) : 0;
+    if (value) {
+      const isOwned = ownedFlags === undefined || ownedFlags.includes(value);
+      const isWanted = kind === 'all' || (kind === 'read' && PERMISSION_READ_FLAGS.includes(value));
+      // 自己拥有的位按批量意图改写：全部=给、只读=仅查看、清空=不给；
+      // 无权改动的位保持原值（按位与判断是否已授权）
+      const isSet = (current & value) === value;
+      if (isOwned ? isWanted : isSet) changed.push(value);
+    }
+  }
+
+  // 位值互不重叠，累加即合并
+  let bits = 0;
+  for (let index = 0; index < changed.length; index += 1) bits += changed[index];
+  return bits;
+}
+
+/**
+ * 对整棵树应用批量操作。
+ *
+ * @param map 当前权限映射
+ * @param rows 扁平化后的权限行
+ * @param kind 批量操作类型
+ * @param ownedFlagsByMenu 受限时每菜单自己拥有的位；undefined 表示不受限
+ * @returns 新的权限映射
+ */
+export function applyPermissionBatchToMap(
+  map: Map<number, number> | null | undefined,
+  rows: RolePermissionRow[],
+  kind: PermissionBatchKind,
+  ownedFlagsByMenu?: Map<number, number[]> | null
+): Map<number, number> {
+  const next = new Map<number, number>();
+  for (const row of rows ?? []) {
+    const owned = ownedFlagsByMenu ? (ownedFlagsByMenu.get(row.id) ?? []) : undefined;
+    const bits = applyPermissionBatch(map?.get(row.id), row.flags, kind, owned);
+    if (bits !== 0) next.set(row.id, bits);
+  }
+
+  return next;
+}
+
+/**
+ * 受限模式下每菜单「自己拥有的位」。
+ *
+ * @param map 当前权限映射
+ * @param rows 扁平化后的权限行
+ * @returns 菜单编号 → 拥有位
+ */
+export function collectOwnedFlags(
+  map: Map<number, number> | null | undefined,
+  rows: RolePermissionRow[]
+): Map<number, number[]> {
+  const result = new Map<number, number[]>();
+  for (const row of rows ?? []) {
+    result.set(row.id, resolveOwnedFlags(map?.get(row.id), row.flags));
+  }
+  return result;
 }

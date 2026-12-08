@@ -4,15 +4,19 @@ import { parsePermissionString } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { useAuthStore } from '@/store/modules/auth';
 import {
+  applyPermissionBatchToMap,
+  canChangeMenuFlag,
+  collectOwnedFlags,
   collectRolePermissionColumns,
   flattenRolePermissionTree,
   getPermissionCheckState,
   isMenuFlagGranted,
+  readRestricted,
   serializePermissionString,
   setMenuPermission,
   toggleMenuPermissionFlag
 } from '@/shared/role-permission';
-import type { RolePermissionNode, RolePermissionRow } from '@/shared/role-permission';
+import type { PermissionBatchKind, RolePermissionNode, RolePermissionRow } from '@/shared/role-permission';
 import { getFieldValue } from '@/shared/field-lookup';
 import { $t } from '@/locales';
 
@@ -42,6 +46,18 @@ const error = ref('');
 const rows = ref<RolePermissionRow[]>([]);
 const grants = ref<Map<number, number>>(parsePermissionString(props.modelValue));
 
+/** 受限（租户管理员）：只能改动自己拥有的权限位，批量操作也不越过该范围 */
+const restricted = ref(false);
+
+/** 受限时每菜单自己拥有的位；不受限为 null */
+const ownedByMenu = computed(() => (restricted.value ? collectOwnedFlags(grants.value, rows.value) : null));
+
+/** 某权限位能否改动 */
+function canChange(menuId: number, flag: number) {
+  if (!restricted.value) return true;
+  return canChangeMenuFlag(flag, ownedByMenu.value?.get(menuId) ?? []);
+}
+
 const columns = computed(() => collectRolePermissionColumns(rows.value));
 const gridStyle = computed(() => ({
   // 权限列按标题内容自适应宽度，避免“释放内存”等较长标题换行
@@ -69,12 +85,33 @@ function isGranted(menuId: number, value: number) {
 }
 
 function toggleRow(row: RolePermissionRow, granted: boolean) {
+  // 受限时批量勾选/取消也只作用于自己拥有的位
+  if (restricted.value) {
+    const owned = ownedByMenu.value?.get(row.id) ?? [];
+    const flagList = row.flags.filter(flag => owned.includes(flag.value));
+    if (!flagList.length) return;
+    let next = grants.value;
+    for (const flag of flagList) {
+      next = toggleMenuPermissionFlag(next, row.id, row.flags, flag.value, granted);
+    }
+    grants.value = next;
+    emit('update:modelValue', serializePermissionString(grants.value));
+    return;
+  }
+
   grants.value = setMenuPermission(grants.value, row.id, row.flags, granted);
   emit('update:modelValue', serializePermissionString(grants.value));
 }
 
 function toggleFlag(row: RolePermissionRow, value: number, granted: boolean) {
+  if (!canChange(row.id, value)) return;
   grants.value = toggleMenuPermissionFlag(grants.value, row.id, row.flags, value, granted);
+  emit('update:modelValue', serializePermissionString(grants.value));
+}
+
+/** 整菜单快捷操作：全部权限 / 只读权限 / 清空权限 */
+function applyBatch(kind: PermissionBatchKind) {
+  grants.value = applyPermissionBatchToMap(grants.value, rows.value, kind, ownedByMenu.value);
   emit('update:modelValue', serializePermissionString(grants.value));
 }
 
@@ -93,6 +130,8 @@ async function load() {
     });
     const tree = getFieldValue(getFieldValue(res, 'data') ?? res, 'tree');
     rows.value = flattenRolePermissionTree(Array.isArray(tree) ? (tree as RolePermissionNode[]) : null);
+    // 受限标记（租户管理员）决定批量操作与勾选的可改范围
+    restricted.value = readRestricted(res);
   } catch {
     error.value = $t('page.form.permissionLoadFailed');
   } finally {
@@ -110,6 +149,22 @@ onMounted(load);
       <div class="role-permission__tip">
         {{ $t('page.form.permissionHint') }}
         <span class="role-permission__count">{{ grantedCount }} / {{ rows.length }}</span>
+      </div>
+      <!-- 整菜单快捷操作（SPA-49r）；受限时只改动自己拥有的权限位 -->
+      <div class="role-permission__batch">
+        <ElButtonGroup>
+          <ElButton size="small" type="primary" plain @click="applyBatch('all')">
+            {{ $t('page.form.permissionGrantAll') }}
+          </ElButton>
+          <ElButton size="small" @click="applyBatch('read')">{{ $t('page.form.permissionGrantRead') }}</ElButton>
+          <ElButton size="small" type="danger" plain @click="applyBatch('none')">
+            {{ $t('page.form.permissionRevokeAll') }}
+          </ElButton>
+        </ElButtonGroup>
+        <span v-if="restricted" class="role-permission__restricted">
+          <SvgIcon icon="mdi:lock-outline" class="mr-4px text-icon" />
+          {{ $t('page.form.permissionRestricted') }}
+        </span>
       </div>
       <div class="role-permission__scroll">
         <div class="role-permission__grid" :style="gridStyle">
@@ -149,6 +204,7 @@ onMounted(load);
               <ElCheckbox
                 v-if="hasFlag(row, column.value)"
                 :model-value="isGranted(row.id, column.value)"
+                :disabled="!canChange(row.id, column.value)"
                 @change="checked => toggleFlag(row, column.value, Boolean(checked))"
               />
               <span v-else class="role-permission__na">·</span>
@@ -179,6 +235,21 @@ onMounted(load);
 .role-permission__count {
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+
+.role-permission__batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.role-permission__restricted {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  color: var(--el-color-warning);
 }
 
 .role-permission__scroll {
