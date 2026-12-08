@@ -2,15 +2,16 @@
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import Workbench from '../workbench/index.vue';
+import FileManagerPage from '../file/index.vue';
+import NotificationSendPage from '../notification-send/index.vue';
 import EntityList from './components/entity-list.vue';
 import SettingsPage from './settings/settings-page.vue';
 import DbPage from './pages/db-page.vue';
 import ServerInfoPage from './pages/server-info.vue';
+import TenantMemberPage from './pages/tenant-member.vue';
 import WidgetPage from './pages/widget-page.vue';
 import LovPage from './pages/lov-page.vue';
 import EntityFormPage from './pages/form-page.vue';
-import FileManagerPage from '../file/index.vue';
-import NotificationSendPage from '../notification-send/index.vue';
 import { findSettingsEntry } from './settings/use-settings';
 
 defineOptions({ name: 'DynamicPage' });
@@ -59,12 +60,21 @@ const isDb = computed(() => normalizedPath.value === '/admin/db');
 const isLov = computed(() => normalizedPath.value === '/admin/lov');
 const isFile = computed(() => normalizedPath.value === '/admin/file');
 const isNotifySend = computed(() => normalizedPath.value === '/admin/notificationsend');
+
+/**
+ * 租户成员管理（SPA-63r）：租户列表行入口为 `/Admin/TenantUser/Manage?tenantId=`，
+ * 另外接受 `/Admin/TenantUser/Members` 作为菜单/直达地址。
+ */
+const isTenantMember = computed(
+  () => normalizedPath.value === '/admin/tenantuser/manage' || normalizedPath.value === '/admin/tenantuser/members'
+);
 </script>
 
 <template>
   <Workbench v-if="isWorkbench" />
   <WidgetPage v-else-if="isWidget" />
   <ServerInfoPage v-else-if="isServerInfo" />
+  <TenantMemberPage v-else-if="isTenantMember" />
   <DbPage v-else-if="isDb" />
   <LovPage v-else-if="isLov" />
   <FileManagerPage v-else-if="isFile" />

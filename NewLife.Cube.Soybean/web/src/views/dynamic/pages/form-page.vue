@@ -4,8 +4,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { usePageLogic } from '@newlifex/cube/pinia';
 import { cubeApi } from '@/api/cube';
 import { useAuthStore } from '@/store/modules/auth';
-import EntityFormDialog from '../components/entity-form-dialog.vue';
+import { buildQueryPrefill, collectFieldMapKeys } from '@/shared/form-prefill';
 import { $t } from '@/locales';
+import EntityFormDialog from '../components/entity-form-dialog.vue';
 
 defineOptions({ name: 'EntityFormPage' });
 
@@ -34,6 +35,22 @@ const page = usePageLogic(
 const visible = ref(true);
 const record = ref<Record<string, unknown> | null>(null);
 const loading = ref(false);
+
+/**
+ * 新增表单的查询参数预填（SPA-63r）：如从租户列表成员页「新增」带 `?tenantId=2` 进入，
+ * 租户选择框直接落到该租户，不必手填编号。
+ */
+const prefill = computed(() => {
+  if (props.mode !== 'add') return null;
+  const fields = page.addFields.value;
+  const mapKeys = collectFieldMapKeys(fields.map(item => item.field as unknown as Record<string, unknown>));
+  const values = buildQueryPrefill(
+    route.query as Record<string, unknown>,
+    fields.map(item => item.field.name),
+    mapKeys
+  );
+  return Object.keys(values).length ? values : null;
+});
 
 const id = computed(() => String(route.query.id ?? route.params.id ?? ''));
 
@@ -99,6 +116,7 @@ onMounted(load);
       :fields="fields"
       :option-fields="optionFields"
       :record="record"
+      :prefill="prefill"
       :loading="page.formLoading.value"
       :entity-name="page.entity.value?.displayName"
       :pk-field="page.pkField.value"
