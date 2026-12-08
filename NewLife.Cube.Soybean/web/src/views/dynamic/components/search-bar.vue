@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { dictValueOf, type SearchControl } from '../shared';
-import { buildSearchParams } from '@/shared/query';
 import { cubeApi } from '@/api/cube';
+import { buildSearchParams } from '@/shared/query';
 import { $t } from '@/locales';
+import { type SearchControl, dictValueOf } from '../shared';
 import AreaSelect from './area-select.vue';
+import MapSearchSelect from './map-search-select.vue';
 import TimeSpanInput from './time-span-input.vue';
 import UserSearchSelect from './user-search-select.vue';
 
@@ -28,8 +29,10 @@ const model = reactive<Record<string, any>>({});
 
 /** 关键字是独立查询项：固定在查询按钮左侧、无标签，不参与折叠计数 */
 const keywordControl = computed(() => props.controls.find(control => control.kind === 'keyword'));
-/** 普通搜索条件（不含关键字） */
-const conditionControls = computed(() => props.controls.filter(control => control.kind !== 'keyword'));
+/** 普通搜索条件（不含关键字与不渲染项） */
+const conditionControls = computed(() =>
+  props.controls.filter(control => control.kind !== 'keyword' && control.kind !== 'hidden')
+);
 
 /** 折叠时保留前 3 个搜索条件，其余条件展开后显示 */
 const COLLAPSED_COUNT = 3;
@@ -38,6 +41,26 @@ const collapsible = computed(() => conditionControls.value.length > COLLAPSED_CO
 const visibleControls = computed(() =>
   expanded.value ? conditionControls.value : conditionControls.value.slice(0, COLLAPSED_COUNT)
 );
+
+/**
+ * 隐藏折叠中、当前已有取值的条件。
+ *
+ * 从 URL 带参进入（如租户关系 `?tenantId=2`）时，被折叠的条件仍要展示，
+ * 否则用户看不到生效中的过滤条件。
+ */
+function isActiveHidden(control: SearchControl) {
+  const value = model[control.key];
+  if (Array.isArray(value)) return value.some(item => item !== undefined && item !== null && item !== '');
+  return value !== undefined && value !== null && value !== '';
+}
+
+/** 实际渲染的条件：折叠区间内的全部 + 折叠外但有取值的 */
+const renderedControls = computed(() => {
+  if (expanded.value) return conditionControls.value;
+  const shown = visibleControls.value;
+  const rest = conditionControls.value.filter(control => !shown.includes(control) && isActiveHidden(control));
+  return [...shown, ...rest];
+});
 
 /** 布尔搜索固定选项：全部/是/否 */
 const boolOptions = computed(() => [
@@ -174,16 +197,13 @@ function isRange(control: SearchControl) {
 onMounted(loadLovOptions);
 
 // 搜索字段变化后重新拉取值集（切换实体时）
-watch(
-  () => props.controls,
-  loadLovOptions
-);
+watch(() => props.controls, loadLovOptions);
 </script>
 
 <template>
   <ElForm class="dynamic-search" :model="model" @submit.prevent="handleSearch">
     <div class="dynamic-search__body" :class="{ 'is-collapsed': collapsible && !expanded }">
-      <div v-for="control in visibleControls" :key="control.key" class="dynamic-search__item">
+      <div v-for="control in renderedControls" :key="control.key" class="dynamic-search__item">
         <ElFormItem :label="control.field.displayName || control.field.name">
           <ElInput
             v-if="control.kind === 'keyword' || control.kind === 'text'"
@@ -257,6 +277,12 @@ watch(
           <UserSearchSelect
             v-else-if="control.kind === 'user'"
             v-model="model[control.key]"
+            :placeholder="control.field.description || undefined"
+          />
+          <MapSearchSelect
+            v-else-if="control.kind === 'map'"
+            v-model="model[control.key]"
+            :provider="control.field as unknown as Record<string, unknown>"
             :placeholder="control.field.description || undefined"
           />
           <AreaSelect

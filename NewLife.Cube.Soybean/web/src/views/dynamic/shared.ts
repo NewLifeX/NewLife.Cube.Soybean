@@ -2,6 +2,7 @@ import dayjs from 'dayjs';
 import type { DataField, FieldMapping } from '@newlifex/cube';
 import { resolveUrl } from '@newlifex/cube';
 import { getFieldValue } from '@/shared/field-lookup';
+import { readMapProvider } from '@/shared/map-provider';
 import { formatByItemType, formatInteger, isMinDate } from '@/shared/number-format';
 import type { SearchKind } from '@/shared/query';
 
@@ -87,7 +88,8 @@ export function resolveImageSrc(value: unknown) {
   if (typeof value !== 'string') return '';
   const src = value.trim();
   if (!src) return '';
-  const isUrlLike = /^(https?:\/\/|\/|data:image\/)/i.test(src) || /\.(png|jpe?g|gif|webp|svg|bmp|ico)(\?.*)?$/i.test(src);
+  const isUrlLike =
+    /^(https?:\/\/|\/|data:image\/)/i.test(src) || /\.(png|jpe?g|gif|webp|svg|bmp|ico)(\?.*)?$/i.test(src);
   return isUrlLike ? src : '';
 }
 
@@ -119,6 +121,22 @@ export function isMultiField(field: DataField) {
   return field.multiple === true || itemType.includes('multipleselect') || itemType.includes('multiselect');
 }
 
+/** 纯数值的 CLR 类型名（小写） */
+const NUMERIC_TYPE_NAMES = new Set([
+  'int16',
+  'int32',
+  'int64',
+  'uint16',
+  'uint32',
+  'uint64',
+  'byte',
+  'sbyte',
+  'decimal',
+  'double',
+  'single',
+  'float'
+]);
+
 /**
  * 根据字段元数据推断搜索控件
  *
@@ -136,8 +154,11 @@ export function buildSearchControl(field: DataField): SearchControl {
       const dateOnly = typeName === 'date' || itemType === 'date' || /(date|day)$/i.test(name);
       return { field, kind: dateOnly ? 'dateRange' : 'datetimeRange', key: name, endKey };
     }
-    if (typeName === 'timespan' || itemType.includes('timespan')) return { field, kind: 'timeSpanRange', key: name, endKey };
+    if (typeName === 'timespan' || itemType.includes('timespan'))
+      return { field, kind: 'timeSpanRange', key: name, endKey };
     if (isNumberType(typeName)) return { field, kind: 'numberRange', key: name, endKey };
+    // 无数据源的纯数值列：区间查询对运维无意义，关联键也不是（SPA-20r），直接不渲染该搜索项
+    if (NUMERIC_TYPE_NAMES.has(typeName)) return { field, kind: 'hidden', key: name };
     return { field, kind: 'range', key: name, endKey };
   }
 
@@ -166,6 +187,11 @@ export function buildSearchControl(field: DataField): SearchControl {
   if (itemType.includes('multipleselect')) return { field, kind: 'multiSelect', key: name };
   if (itemType.includes('singleselect')) return { field, kind: 'select', key: name };
 
+  // 关联表映射（mapField + mapProvider）：无数据源的大基数关联改为远程模糊选择，提交关联键（SPA-20r）
+  if (readMapProvider(field as unknown as Record<string, unknown>)) {
+    return { field, kind: 'map', key: name };
+  }
+
   if (isDateType(typeName)) {
     const dateOnly = typeName === 'date' || itemType === 'date' || /(date|day)$/i.test(name);
     return { field, kind: dateOnly ? 'date' : 'datetime', key: name };
@@ -173,7 +199,8 @@ export function buildSearchControl(field: DataField): SearchControl {
 
   if (typeName === 'timespan' || itemType.includes('timespan')) return { field, kind: 'number', key: name };
 
-  if (isNumberType(typeName)) return { field, kind: 'number', key: name };
+  // 无数据源、无映射的纯数值列：单值区间对运维无意义，按 SPA-20r 约定不渲染该搜索项
+  if (isNumberType(typeName)) return { field, kind: 'hidden', key: name };
 
   return { field, kind: 'text', key: name };
 }
@@ -253,7 +280,7 @@ export function isJsonField(field: DataField): boolean {
 /** 格式化 JSON 文本用于只读详情；非法原文原样返回 */
 export function formatJsonText(value: unknown, indent = 2): string {
   if (value === null || value === undefined) return '';
-  const text = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+  const text = typeof value === 'string' ? value : (JSON.stringify(value) ?? '');
   if (!text.trim()) return '';
   try {
     return JSON.stringify(JSON.parse(text), null, Math.max(0, indent)) ?? text;

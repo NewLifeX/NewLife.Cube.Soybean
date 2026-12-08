@@ -24,6 +24,8 @@ export type SearchKind =
   | 'lov'
   | 'lovMulti'
   | 'user'
+  | 'map'
+  | 'hidden'
   | 'area'
   | 'text'
   | 'number'
