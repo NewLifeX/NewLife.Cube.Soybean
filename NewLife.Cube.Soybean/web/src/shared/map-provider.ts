@@ -20,6 +20,8 @@ export interface MapProviderMeta {
   display?: string;
   /** 关联表名，用于兜底接口地址 */
   table?: string;
+  /** 实体所属控制器区域（后端 `mapProvider.area`，如 Admin）；缺失时按 Admin 兜底 */
+  area?: string;
 }
 
 /** 远程模糊搜索选项 */
@@ -54,11 +56,13 @@ export function readMapProvider(field: Record<string, unknown> | null | undefine
 
   const key = String(getFieldValue(provider, 'key') ?? '').trim();
   const display = String(getFieldValue(provider, 'display') ?? '').trim();
+  const area = String(getFieldValue(provider, 'area') ?? '').trim();
   return {
     entity: entity || undefined,
     key: key || undefined,
     display: display || undefined,
-    table: table || undefined
+    table: table || undefined,
+    area: area || undefined
   };
 }
 
@@ -76,6 +80,15 @@ export function isUserMapProvider(provider: MapProviderMeta | null | undefined):
  * @param provider 关联表信息
  * @returns 接口地址与参数约定；provider 无效时返回 null
  */
+/**
+ * 推导远程候选接口。
+ *
+ * 实体列表路由是 `/api/{area}/{controller}`（`Admin` 是区域不是控制器，`/api/Tenant` 实测 404），
+ * 区域取后端 `mapProvider.area`；老版本元数据没有该字段时按 `Admin` 兜底。
+ *
+ * @param provider 关联表信息
+ * @returns 接口地址与参数约定；provider 无效时返回 null
+ */
 export function resolveMapSearchSource(provider: MapProviderMeta | null | undefined): MapSearchSource | null {
   if (!provider) return null;
   if (isUserMapProvider(provider)) {
@@ -83,9 +96,8 @@ export function resolveMapSearchSource(provider: MapProviderMeta | null | undefi
   }
   const entity = (provider.entity ?? '').trim();
   if (!entity) return null;
-  // 实体列表路由是 /api/{area}/{controller}，Admin 是区域而不是控制器：
-  // 实测 /api/Tenant 404、/api/Admin/Tenant 200
-  return { url: `/api/Admin/${entity}`, keywordParam: 'q', withPageSize: true };
+  const area = (provider.area ?? '').trim() || 'Admin';
+  return { url: `/api/${area}/${entity}`, keywordParam: 'q', withPageSize: true };
 }
 
 /**
