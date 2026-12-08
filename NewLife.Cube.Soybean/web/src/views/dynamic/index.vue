@@ -13,6 +13,7 @@ import WidgetPage from './pages/widget-page.vue';
 import LovPage from './pages/lov-page.vue';
 import EntityFormPage from './pages/form-page.vue';
 import { findSettingsEntry } from './settings/use-settings';
+import { isTenantMemberPath } from '@/shared/extra-routes';
 
 defineOptions({ name: 'DynamicPage' });
 
@@ -65,9 +66,12 @@ const isNotifySend = computed(() => normalizedPath.value === '/admin/notificatio
  * 租户成员管理（SPA-63r）：租户列表行入口为 `/Admin/TenantUser/Manage?tenantId=`，
  * 另外接受 `/Admin/TenantUser/Members` 作为菜单/直达地址。
  */
-const isTenantMember = computed(
-  () => normalizedPath.value === '/admin/tenantuser/manage' || normalizedPath.value === '/admin/tenantuser/members'
-);
+/**
+ * 租户成员管理（SPA-63r）：租户列表行的「成员」列是普通链接，
+ * 指向 `/Admin/TenantUser/Manage?tenantId={Id}`。菜单树里只有 `/Admin/Tenant`，
+ * 所以该路径由 `cube-routes` 的控制器/动作用例补注册，这里只负责分派。
+ */
+const isTenantMember = computed(() => isTenantMemberPath(normalizedPath.value));
 </script>
 
 <template>

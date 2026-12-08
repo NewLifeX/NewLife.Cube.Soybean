@@ -2,6 +2,8 @@ import type { ElegantConstRoute } from '@elegant-router/types';
 import type { MenuItem } from '@newlifex/cube';
 import { getGlobalMenusByAuthRoutes } from '@/store/modules/route/shared';
 import { getFieldValue } from '@/shared/field-lookup';
+import { createExtraRoutes } from '@/shared/extra-routes';
+import { isMenuVisible } from '@/shared/menu-search';
 import { resolveIconName } from '@/utils/icon';
 
 /** 工作台固定路由（默认首页，始终排在菜单第一位） */
@@ -186,7 +188,7 @@ function toLeafRoute(menu: MenuItem, path: string, order: number, singleLevel: b
       title: menuText(menu, 'displayName') || menuText(menu, 'name'),
       icon: toIcon(menuText(menu, 'icon') || menuText(menu, 'name')),
       order,
-      hideInMenu: !getFieldValue(menu, 'visible'),
+      hideInMenu: !isMenuVisible(menu),
       newWindow: getFieldValue(menu, 'newWindow') === true,
       href: isExternalUrl(url) ? url : undefined,
       cubePath: path
@@ -266,11 +268,14 @@ export function createCubeRoutes(tree: MenuItem[]) {
         title: menuText(menu, 'displayName') || menuText(menu, 'name'),
         icon: toIcon(menuText(menu, 'icon') || menuText(menu, 'name')),
         order: index + 1,
-        hideInMenu: !getFieldValue(menu, 'visible')
+        hideInMenu: !isMenuVisible(menu)
       } as ElegantConstRoute['meta'],
       children
     });
   });
+
+  // 菜单树之外的「控制器/动作」型入口（如租户列表的成员管理），必须显式注册才能被守卫放行
+  routes.push(...createExtraRoutes([...usedPaths, ...collectRoutePaths(routes)]));
 
   return { routes, home: WORKBENCH_PATH };
 }
