@@ -134,8 +134,10 @@ async function load() {
       const payload = res.data;
       view.value = buildWorkbenchView({
         ...payload,
-        widgets: [...(payload.widgets ?? []), ...(payload.hiddenWidgets ?? [])],
-      });
+        widgets: [...(payload?.widgets ?? []), ...(payload?.hiddenWidgets ?? [])],
+        // kpis 必须为数组：后端省略时才不报类型错误
+        kpis: payload?.kpis ?? []
+      } as Parameters<typeof buildWorkbenchView>[0]);
       layout.value = await layoutLoader.load();
       applyLayout(view.value.widgets);
     }
