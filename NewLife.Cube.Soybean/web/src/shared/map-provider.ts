@@ -8,6 +8,7 @@
  *
  * 字段元数据可能给 PascalCase 或 camelCase，全部取值走大小写容错。
  */
+import { extractMapRows, mapProviderParams, mapProviderPath, toMapKey } from '@newlifex/cube';
 import { getFieldValue } from './field-lookup';
 
 /** 关联表信息 */
@@ -81,42 +82,34 @@ export function isUserMapProvider(provider: MapProviderMeta | null | undefined):
  * @returns 接口地址与参数约定；provider 无效时返回 null
  */
 /**
- * 推导远程候选接口。
+ * 关联表的检索接口与参数口径。
  *
- * 实体列表路由是 `/api/{area}/{controller}`（`Admin` 是区域不是控制器，`/api/Tenant` 实测 404），
- * 区域取后端 `mapProvider.area`；老版本元数据没有该字段时按 `Admin` 兜底。
+ * 接口地址与关键字参数名走共享包 `mapProviderPath` / `mapProviderParams`，
+ * 各皮肤同一口径（用户走 `/Cube/UserSearch` 用 `key`，实体按 area 拼 `/api/{area}/{entity}`）。
  *
  * @param provider 关联表信息
  * @returns 接口地址与参数约定；provider 无效时返回 null
  */
 export function resolveMapSearchSource(provider: MapProviderMeta | null | undefined): MapSearchSource | null {
   if (!provider) return null;
-  if (isUserMapProvider(provider)) {
-    return { url: '/Cube/UserSearch', keywordParam: 'key', withPageSize: false };
-  }
-  const entity = (provider.entity ?? '').trim();
-  if (!entity) return null;
-  const area = (provider.area ?? '').trim() || 'Admin';
-  return { url: `/api/${area}/${entity}`, keywordParam: 'q', withPageSize: true };
+  const url = mapProviderPath(provider as never);
+  if (!url) return null;
+
+  const isUser = url === '/Cube/UserSearch';
+  const params = mapProviderParams(provider as never, '');
+  return { url, keywordParam: isUser ? 'key' : 'key', withPageSize: 'pageSize' in params };
 }
 
 /**
  * 关联键归一：整型键提交数字，其它保持字符串。
  *
+ * 复用共享包的 `toMapKey`，各皮肤提交的关联键形态一致。
+ *
  * @param value 选择的原始值
  * @returns 提交用关联键；空值返回 undefined
  */
 export function normalizeMapKey(value: unknown): number | string | undefined {
-  if (value === null || value === undefined) return undefined;
-  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
-  const text = String(value).trim();
-  if (!text) return undefined;
-  // 纯数字串按数字提交，避免后端反序列化 Int32/Int64 失败（超长键保留原串）
-  if (/^-?\d+$/.test(text)) {
-    const num = Number(text);
-    return Number.isSafeInteger(num) ? num : text;
-  }
-  return text;
+  return toMapKey(value);
 }
 
 /**
@@ -165,13 +158,8 @@ export function readMapRowLabel(row: Record<string, unknown>, provider: MapProvi
  * @returns 下拉选项
  */
 export function toMapSearchOptions(rows: unknown, provider: MapProviderMeta | null | undefined): MapSearchOption[] {
-  let list: unknown[] = [];
-  if (Array.isArray(rows)) list = rows;
-  else if (rows && typeof rows === 'object') {
-    // 兼容 { data: [...] } / { items: [...] } / { rows: [...] } 三种包装
-    const wrapped = getFieldValue(rows, 'data') ?? getFieldValue(rows, 'items') ?? getFieldValue(rows, 'rows');
-    if (Array.isArray(wrapped)) list = wrapped;
-  }
+  // 响应解包走共享实现，兼容 { data } / { items } / { rows } 与嵌套信封
+  const list: unknown[] = extractMapRows(rows);
 
   const options: MapSearchOption[] = [];
   const seen = new Set<string>();

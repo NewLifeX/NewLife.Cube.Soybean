@@ -95,7 +95,8 @@ test('SPA-20r 用户实体走 /Cube/UserSearch，其它实体走 /api/Admin/{ent
   // 非 User 实体：真实路由是 /api/{area}/{controller}，Admin 是区域不是控制器
   const tenant = resolveMapSearchSource(readMapProvider({ mapProvider: { entity: 'Tenant', key: 'Id' } }));
   assert.equal(tenant?.url, '/api/Admin/Tenant', '元数据缺 area 时按 Admin 兜底');
-  assert.equal(tenant?.keywordParam, 'q');
+  // 关键字参数统一用 key：实测 ?q=xxx 在多数实体上得 0 行
+  assert.equal(tenant?.keywordParam, 'key');
   assert.equal(tenant?.withPageSize, true);
 
   // 后端已下发的 area 优先，不能硬编码 Admin
