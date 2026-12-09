@@ -6,7 +6,7 @@
  * - 数据库管理（`/Admin/Db`）：按诊断流程组织，连接串脱敏。
  *
  * 本文件只做「这是不是某种用途页面」的判定与列宽建议，纯函数便于单测。
- * 后端 `ListField.MinWidth` / `ColumnMaxWidth` 与 `GetClass`（success/danger）是主依据，
+ * 后端 `ListField.MinWidth` / `MaxWidth` 与 `GetClass`（success/danger）是主依据，
  * 这里只在前端补语义列与兜底宽度。
  */
 import { getFieldValue } from './field-lookup';
@@ -43,7 +43,7 @@ export function auditColumnRole(name: string): 'conclusion' | 'detail' | 'time' 
   return 'other';
 }
 
-/** 审计页列的兜底宽度区间：后端未声明 minWidth/columnMaxWidth 时使用 */
+/** 审计页列的兜底宽度区间：后端未声明 minWidth/maxWidth 时使用 */
 const AUDIT_FALLBACK_RANGE: Record<'conclusion' | 'detail', ColumnWidthRange> = {
   // 结论列只需容纳「成功 / 失败」标签，短而醒目
   conclusion: { minWidth: 90, maxWidth: 120 },

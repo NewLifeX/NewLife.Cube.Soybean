@@ -148,7 +148,7 @@ test('SPA-20r 关联键提交数字、选中项保留在候选中', () => {
 /* ---------------- SPA-21s 列宽区间 ---------------- */
 
 test('SPA-21s 声明 min/max 的列得到区间，未声明的列不参与', () => {
-  assert.deepEqual(readColumnWidthRange({ name: 'Remark', minWidth: 320, columnMaxWidth: 640 }), {
+  assert.deepEqual(readColumnWidthRange({ name: 'Remark', minWidth: 320, maxWidth: 640 }), {
     minWidth: 320,
     maxWidth: 640
   });
@@ -157,12 +157,12 @@ test('SPA-21s 声明 min/max 的列得到区间，未声明的列不参与', () 
 
 test('SPA-21s 只声明一边时补默认上下限，区间相等等价固定宽度', () => {
   assert.deepEqual(readColumnWidthRange({ minWidth: 200 }), { minWidth: 200, maxWidth: 420 });
-  assert.deepEqual(readColumnWidthRange({ columnMaxWidth: 100 }), { minWidth: 100, maxWidth: 100 });
+  assert.deepEqual(readColumnWidthRange({ maxWidth: 100 }), { minWidth: 100, maxWidth: 100 });
   assert.equal(isFixedWidthRange({ minWidth: 100, maxWidth: 100 }), true);
 });
 
 test('SPA-21s 上下限倒置时自动交换，并给出区间列类名', () => {
-  assert.deepEqual(readColumnWidthRange({ minWidth: 500, columnMaxWidth: 200 }), {
+  assert.deepEqual(readColumnWidthRange({ minWidth: 500, maxWidth: 200 }), {
     minWidth: 200,
     maxWidth: 500
   });
@@ -419,7 +419,7 @@ test('SPA-66r 审计页结论/详情列在未声明时补兜底宽度', () => {
   // 非审计页不补宽度
   assert.equal(resolvePurposeColumnRange({ name: 'Remark' }, false), undefined);
   // 显式声明优先
-  assert.deepEqual(resolvePurposeColumnRange({ name: 'Remark', minWidth: 200, columnMaxWidth: 300 }, true), {
+  assert.deepEqual(resolvePurposeColumnRange({ name: 'Remark', minWidth: 200, maxWidth: 300 }, true), {
     minWidth: 200,
     maxWidth: 300
   });

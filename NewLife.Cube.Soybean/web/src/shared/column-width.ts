@@ -1,7 +1,7 @@
 /**
  * 列表列宽区间自适应（对齐《皮肤功能清单》SPA-21s）。
  *
- * 后端 `ListField.MinWidth` / `ColumnMaxWidth` 下发为 `minWidth` / `columnMaxWidth`：
+ * 后端 `ListField.MinWidth` / `MaxWidth` 下发为 `minWidth` / `maxWidth`：
  * 声明区间的列按内容在最小与最大之间撑开，超出上限后省略并可悬浮查看全文；
  * 未声明的列保持原宽度，不做整表 auto/`table-layout: auto`（Element Plus 整表 auto 会把
  * 表头塞进 `el-table__body tr`，所有「点第一行」的交互都会失效）。

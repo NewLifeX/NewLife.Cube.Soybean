@@ -96,7 +96,7 @@
     "wangeditor": "4.7.15",
     "xgplayer": "3.0.24",
     "xlsx": "0.18.5",
-    "@newlifex/cube": "0.2.0"
+    "@newlifex/cube": "0.3.0"
   },
   "devDependencies": {
     "@amap/amap-jsapi-types": "0.0.15",

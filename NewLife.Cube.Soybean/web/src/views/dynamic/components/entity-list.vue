@@ -291,13 +291,13 @@ function columnMinWidth(field: FieldMapping) {
   return field.field.width === 'auto' ? 120 : undefined;
 }
 
-/** 声明了 minWidth/columnMaxWidth 的列：区间内自适应（SPA-21s） */
+/** 声明了 minWidth/maxWidth 的列：区间内自适应（SPA-21s） */
 function columnRange(field: FieldMapping) {
   return resolvePurposeColumnRange(field.field as unknown as Record<string, unknown>, auditPage.value);
 }
 
 /**
- * 区间列的最终宽度：按表头与当前页内容估算后收敛到 [minWidth, columnMaxWidth]。
+ * 区间列的最终宽度：按表头与当前页内容估算后收敛到 [minWidth, maxWidth]。
  *
  * 必须落成具体 `width`——Element Plus 固定布局会按 `width ?? minWidth` 定死列宽，
  * 只给 `min-width` 再配 CSS `max-width` 时，区间列会一直停在最小值。
@@ -1741,7 +1741,7 @@ onMounted(reload);
 
 <style scoped>
 /*
- * 列宽区间自适应（SPA-21s）：后端声明 minWidth/columnMaxWidth 的列，列宽由
+ * 列宽区间自适应（SPA-21s）：后端声明 minWidth/maxWidth 的列，列宽由
  * `columnWidth()` 按表头 + 当前页内容估算后作为具体 `width` 下发（落在区间内），
  * 这里只负责「超过上限后省略」的兜底，不改整表 table-layout。
  * 不再用 `--col-min/--col-max`：ElTableColumn 没有 style prop，透传的样式到不了 th/td。
