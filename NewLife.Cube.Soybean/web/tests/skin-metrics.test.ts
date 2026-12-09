@@ -161,9 +161,9 @@ test('SPA-21s 只声明一边时补默认上下限，区间相等等价固定宽
   assert.equal(isFixedWidthRange({ minWidth: 100, maxWidth: 100 }), true);
 });
 
-test('SPA-21s 上下限倒置时按 min 收敛，并给出区间列类名', () => {
+test('SPA-21s 上下限倒置时自动交换，并给出区间列类名', () => {
   assert.deepEqual(readColumnWidthRange({ minWidth: 500, columnMaxWidth: 200 }), {
-    minWidth: 500,
+    minWidth: 200,
     maxWidth: 500
   });
   assert.deepEqual(rangeColumnClasses({ minWidth: 1, maxWidth: 2 }, ['custom']), ['custom', 'entity-list__col-range']);

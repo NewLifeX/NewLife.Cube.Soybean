@@ -16,6 +16,7 @@
  *
  * 全部为纯函数，便于单元测试。
  */
+import { resolveWidthRange } from '@newlifex/cube';
 import { getFieldValue } from './field-lookup';
 
 /** 列宽区间 */
@@ -47,32 +48,16 @@ function positiveInt(value: unknown): number | undefined {
   return Math.round(num);
 }
 
-/**
- * 解析字段声明的列宽区间。
- *
- * - 两者都声明：取 [min, max]，并保证 min ≤ max；
- * - 只声明 min：上限取 `max(min, 420)`；
- * - 只声明 max：下限取 `min(max, 120)`；
- * - 都未声明：返回 undefined（该列保持原宽度）。
- *
- * @param field 字段元数据（大小写容错）
- * @returns 归一后的区间
- */
 export function readColumnWidthRange(field: Record<string, unknown> | null | undefined): ColumnWidthRange | undefined {
   if (!field) return undefined;
 
-  const rawMin = positiveInt(getFieldValue(field, 'minWidth'));
-  const rawMax = positiveInt(getFieldValue(field, 'columnMaxWidth'));
-  if (rawMin === undefined && rawMax === undefined) return undefined;
+  // 区间归一走共享包（单端补齐默认上下限、写反自动交换），本皮肤只做上下限保护
+  const range = resolveWidthRange(field as never);
+  if (!range) return undefined;
 
-  let minWidth = rawMin ?? Math.min(rawMax as number, 120);
-  let maxWidth = rawMax ?? Math.max(rawMin as number, DEFAULT_MAX_WIDTH);
-
-  minWidth = Math.max(MIN_FLOOR, Math.min(minWidth, MAX_CEIL));
-  maxWidth = Math.max(MIN_FLOOR, Math.min(maxWidth, MAX_CEIL));
-  if (maxWidth < minWidth) maxWidth = minWidth;
-
-  return { minWidth, maxWidth };
+  const minWidth = Math.max(MIN_FLOOR, Math.min(range.min, MAX_CEIL));
+  const maxWidth = Math.max(MIN_FLOOR, Math.min(range.max, MAX_CEIL));
+  return { minWidth, maxWidth: Math.max(maxWidth, minWidth) };
 }
 
 /** 单个字符的显示宽度：CJK/全角记 2，其它记 1 */
