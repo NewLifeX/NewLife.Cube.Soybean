@@ -34,6 +34,13 @@ const configLoading = ref(false);
 
 const tenant = computed(() => (route.query.tenant as string) || undefined);
 
+// 已开启「登录页显示租户」且解析到租户时提示，避免用户进到默认租户而毫不知情
+const tenantTip = computed(() => {
+  const cfg = config.value;
+  if (!cfg?.loginShowTenant || !cfg.tenantName) return '';
+  return $t('page.login.signingIn', { name: cfg.tenantName });
+});
+
 /** 当前模块 */
 const activeModule = computed(() => props.module || String(route.params.module || 'pwd-login'));
 
@@ -235,6 +242,8 @@ const backgroundStyle = computed(() => {
             {{ $t('page.login.welcomeSub') }}
           </p>
           <p v-if="siteStore.loginTip" class="pt-8px text-14px text-#888">{{ siteStore.loginTip }}</p>
+          <!-- 多租户：明确告知正在登录哪个租户（后端已用 EnableTenant && LoginShowTenant 合成该开关） -->
+          <p v-if="tenantTip" class="pt-8px text-13px text-primary" data-testid="login-tenant-tip">{{ tenantTip }}</p>
 
           <ElTabs
             v-if="showTabs && tabs.length > 1"

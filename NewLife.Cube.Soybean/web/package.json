@@ -54,8 +54,9 @@
     "@antv/g2": "5.4.8",
     "@antv/g6": "5.1.0",
     "@better-scroll/core": "2.5.1",
-    "@iconify/vue": "5.0.5",
     "@element-plus/icons-vue": "^2.3.2",
+    "@iconify/vue": "5.0.5",
+    "@newlifex/cube": "file:C:/X/NewLife.Cube/packages/cube",
     "@sa/alova": "workspace:*",
     "@sa/axios": "workspace:*",
     "@sa/color": "workspace:*",
@@ -95,13 +96,13 @@
     "vue-router": "5.6.1",
     "wangeditor": "4.7.15",
     "xgplayer": "3.0.24",
-    "xlsx": "0.18.5",
-    "@newlifex/cube": "0.3.0-beta.20261209101515"
+    "xlsx": "0.18.5"
   },
   "devDependencies": {
     "@amap/amap-jsapi-types": "0.0.15",
     "@elegant-router/vue": "0.3.8",
     "@iconify/json": "2.2.565",
+    "@iconify/utils": "^3.1.7",
     "@sa/scripts": "workspace:*",
     "@sa/uno-preset": "workspace:*",
     "@soybeanjs/eslint-config": "1.7.5",
@@ -109,9 +110,11 @@
     "@types/dompurify": "3.2.0",
     "@types/node": "25.9.12",
     "@types/nprogress": "0.2.3",
+    "@unocss/core": "66.13.0",
     "@unocss/eslint-config": "66.13.0",
     "@unocss/preset-icons": "66.13.0",
     "@unocss/preset-uno": "66.13.0",
+    "@unocss/preset-wind3": "66.13.0",
     "@unocss/transformer-directives": "66.13.0",
     "@unocss/transformer-variant-group": "66.13.0",
     "@unocss/vite": "66.13.0",
@@ -132,10 +135,7 @@
     "vite-plugin-svg-icons": "2.0.1",
     "vite-plugin-vue-devtools": "8.2.1",
     "vue-eslint-parser": "10.5.1",
-    "vue-tsc": "^3.3.14",
-    "@iconify/utils": "^3.1.7",
-    "@unocss/core": "66.13.0",
-    "@unocss/preset-wind3": "66.13.0"
+    "vue-tsc": "^3.3.14"
   },
   "website": "https://elp.soybeanjs.cn"
 }

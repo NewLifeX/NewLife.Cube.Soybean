@@ -721,6 +721,7 @@ const local: App.I18n.Schema = {
     login: {
       welcome: 'Welcome back',
       welcomeSub: 'Sign in with your account and password, or switch to a verification code',
+    signingIn: 'Signing in to: {name}',
       brand: 'NewLife Cube',
       brandSub: 'NewLife Cube · Soybean skin',
       heroTitle: 'One account for every business',

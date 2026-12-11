@@ -1,0 +1,5 @@
+# Soybean 皮肤沿用上游 SoybeanAdmin 的包结构：web/packages/* 是内部 workspace 包
+# （@sa/scripts、@sa/utils 等），主应用用 "workspace:*" 引用它们。
+# 缺这个声明时 pnpm 会报 ERR_PNPM_WORKSPACE_PKG_NOT_FOUND，连依赖都装不上。
+packages:
+  - 'packages/*'

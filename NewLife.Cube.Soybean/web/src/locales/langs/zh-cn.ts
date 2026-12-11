@@ -720,6 +720,7 @@ const local: App.I18n.Schema = {
     login: {
       welcome: '欢迎回来',
       welcomeSub: '请使用账号密码登录，或切换验证码登录',
+    signingIn: '正在登录：{name}',
       brand: '魔方管理平台',
       brandSub: 'NewLife Cube · Soybean 皮肤',
       heroTitle: '一套账号，管理所有业务',
