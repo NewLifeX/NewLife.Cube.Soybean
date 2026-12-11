@@ -56,7 +56,7 @@
     "@better-scroll/core": "2.5.1",
     "@element-plus/icons-vue": "^2.3.2",
     "@iconify/vue": "5.0.5",
-    "@newlifex/cube": "file:C:/X/NewLife.Cube/packages/cube",
+    "@newlifex/cube": "0.3.0-beta.20261209101515",
     "@sa/alova": "workspace:*",
     "@sa/axios": "workspace:*",
     "@sa/color": "workspace:*",
