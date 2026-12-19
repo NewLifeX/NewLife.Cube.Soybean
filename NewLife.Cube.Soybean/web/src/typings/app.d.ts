@@ -958,6 +958,7 @@ declare namespace App {
         login: {
           welcome: string;
           welcomeSub: string;
+          signingIn: string;
           brand: string;
           brandSub: string;
           heroTitle: string;
