@@ -14,7 +14,7 @@ const router = useRouter();
 const { routerPushByKey, toLogin } = useRouterPush();
 const { SvgIconVNode } = useSvgIcon();
 
-type DropdownKey = 'workbench' | 'profile' | 'security' | 'logout';
+type DropdownKey = 'workbench' | 'profile' | 'security' | 'tenants' | 'logout';
 
 type DropdownOption = {
   key: DropdownKey;
@@ -58,6 +58,15 @@ const options = computed<DropdownOption[]>(() => [
     key: 'security',
     icon: SvgIconVNode({ icon: 'ph:shield-check', fontSize: 18 })
   },
+  ...(authStore.cubeInfo.enableTenant === true
+    ? [
+        {
+          label: $t('page.userNav.accountTenants'),
+          key: 'tenants' as const,
+          icon: SvgIconVNode({ icon: 'mdi:office-building-outline', fontSize: 18 })
+        }
+      ]
+    : []),
   {
     label: $t('common.logout'),
     key: 'logout',
@@ -81,6 +90,7 @@ function handleDropdown(key: DropdownKey) {
   if (key === 'logout') logout();
   else if (key === 'profile') router.push('/profile');
   else if (key === 'security') router.push('/profile/security');
+  else if (key === 'tenants') router.push('/profile/tenants');
   else if (key === 'workbench') router.push('/workbench');
   else routerPushByKey(key);
 }

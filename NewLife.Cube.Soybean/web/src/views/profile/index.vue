@@ -44,6 +44,16 @@ const roleText = computed(() => {
   return typeof roles === 'string' ? roles : '';
 });
 
+/** 我的租户摘要：只在多租户开启时展示；租户列表来自 /Auth/Info */
+const tenantList = computed(() => (Array.isArray(authStore.cubeInfo.tenants) ? authStore.cubeInfo.tenants : []));
+
+const currentTenantName = computed(() => {
+  const info = authStore.cubeInfo;
+  if (info.tenantName) return info.tenantName;
+  if (Number(info.tenantId ?? 0) === 0) return $t('page.shell.tenantSystem');
+  return info.tenantCode || String(info.tenantId ?? '');
+});
+
 /** 账号信息：来自 /Auth/Info 的登录统计 */
 const accountInfo = computed(() => {
   const info = authStore.cubeInfo;
@@ -284,6 +294,35 @@ onMounted(() => {
           {{ item.value }}
         </ElDescriptionsItem>
       </ElDescriptions>
+    </ElCard>
+
+    <ElCard v-if="authStore.cubeInfo.enableTenant === true" shadow="never" class="profile-card">
+      <template #header>
+        <div class="flex-y-center justify-between gap-8px">
+          <span>{{ $t('page.userNav.accountTenants') }}</span>
+          <ElButton size="small" text @click="router.push('/profile/tenants')">
+            {{ $t('page.shell.viewAll') }}
+          </ElButton>
+        </div>
+      </template>
+      <div class="tenant-summary">
+        <div class="text-12px text-[var(--el-text-color-secondary)]">{{ $t('page.tenants.current') }}</div>
+        <div class="pt-2px text-15px font-600">{{ currentTenantName }}</div>
+        <div v-if="tenantList.length" class="flex flex-wrap gap-8px pt-10px">
+          <ElTag
+            v-for="item in tenantList"
+            :key="item.id"
+            :type="item.id === authStore.cubeInfo.tenantId ? 'primary' : 'info'"
+            size="small"
+            effect="plain"
+          >
+            {{ item.name || item.code || `#${item.id}` }}
+          </ElTag>
+        </div>
+        <div v-else class="pt-6px text-12px text-[var(--el-text-color-secondary)]">
+          {{ $t('page.tenants.noTenants') }}
+        </div>
+      </div>
     </ElCard>
 
     <ElCard v-loading="bindsLoading" shadow="never" class="profile-card">

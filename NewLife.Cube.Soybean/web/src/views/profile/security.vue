@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { cubeApi } from '@/api/cube';
 import { getFieldValue } from '@/shared/field-lookup';
+import { PASSWORD_STRENGTH_MAX, scorePasswordStrength } from '@/shared/security';
 import { useAuthStore } from '@/store/modules/auth';
 import { $t } from '@/locales';
 
@@ -18,6 +19,8 @@ const verifying = ref(false);
 
 const pwd = reactive({ oldPassword: '', newPassword: '', newPassword2: '' });
 const pwdSaving = ref(false);
+/** 密码强度仅作即时的展示提示，不改变既有提交校验 */
+const pwdStrength = computed(() => scorePasswordStrength(pwd.newPassword));
 
 const mfaEnabled = ref(false);
 const mfaAvailable = ref(false);
@@ -240,6 +243,23 @@ onMounted(loadMfaStatus);
         <ElFormItem :label="$t('page.auth.newPassword')" required>
           <ElInput v-model="pwd.newPassword" type="password" show-password autocomplete="new-password" :placeholder="$t('page.auth.newPasswordPlaceholder')" />
           <div class="pt-4px text-12px text-[var(--el-text-color-secondary)]">{{ $t('page.auth.passwordRule') }}</div>
+          <div
+            class="pwd-strength"
+            role="meter"
+            :aria-label="$t('page.auth.newPassword')"
+            aria-valuemin="0"
+            :aria-valuemax="PASSWORD_STRENGTH_MAX"
+            :aria-valuenow="pwdStrength"
+          >
+            <span
+              v-for="bar in PASSWORD_STRENGTH_MAX"
+              :key="bar"
+              class="pwd-strength__bar"
+              :class="{ 'is-on': bar <= pwdStrength }"
+              aria-hidden="true"
+            />
+            <span class="pwd-strength__value">{{ pwdStrength }} / {{ PASSWORD_STRENGTH_MAX }}</span>
+          </div>
         </ElFormItem>
         <ElFormItem :label="$t('page.auth.confirmNewPassword')" required>
           <ElInput v-model="pwd.newPassword2" type="password" show-password autocomplete="new-password" :placeholder="$t('page.auth.confirmNewPasswordPlaceholder')" />
@@ -351,5 +371,33 @@ onMounted(loadMfaStatus);
   border-radius: 4px;
   background: var(--el-fill-color-light);
   font-family: ui-monospace, monospace;
+}
+
+.pwd-strength {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding-top: 6px;
+}
+
+.pwd-strength__bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--el-fill-color-light);
+  transition: background-color var(--el-transition-duration-fast);
+}
+
+.pwd-strength__bar.is-on {
+  background: var(--el-color-primary);
+}
+
+.pwd-strength__value {
+  flex: none;
+  margin-left: 6px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 </style>
