@@ -62,6 +62,9 @@ test.describe('批量操作与删除全部', () => {
       res => res.url().includes('/disableSelect') && res.request().method() === 'POST'
     );
     await page.locator('.entity-list__batch-bar').getByRole('button', { name: '批量停用' }).click();
+    const disableConfirm = page.locator('.el-message-box');
+    await expect(disableConfirm).toBeVisible();
+    await disableConfirm.locator('.el-button--primary').click();
     await disableWait;
     await expect.poll(async () => (await parameters(prefix)).every(row => fieldValue(row, 'Enable') === false)).toBe(true);
 
@@ -70,6 +73,9 @@ test.describe('批量操作与删除全部', () => {
       res => res.url().includes('/enableSelect') && res.request().method() === 'POST'
     );
     await page.locator('.entity-list__batch-bar').getByRole('button', { name: '批量启用' }).click();
+    const enableConfirm = page.locator('.el-message-box');
+    await expect(enableConfirm).toBeVisible();
+    await enableConfirm.locator('.el-button--primary').click();
     await enableWait;
     await expect.poll(async () => (await parameters(prefix)).every(row => fieldValue(row, 'Enable') === true)).toBe(true);
   });

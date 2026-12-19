@@ -5,7 +5,7 @@
  * 通知 → 个人中心/安全中心 → 退出登录。每一步都校验真实数据或请求。
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { fieldValue, keywordInput, searchKeyword } from './helpers';
+import { fieldValue, searchKeyword } from './helpers';
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -128,34 +128,51 @@ test('《皮肤功能清单》§6.4 手工冒烟全链路', async ({ page }) => 
       expect(before).toBeGreaterThan(0);
     });
 
-    await test.step('5. 关键字搜索请求携带 q 且结果收窄', async () => {
+    await test.step('5. 用户选择器提交 userId 且结果收窄', async () => {
       const first = await createUser(page, `${prefix}-a`);
       const second = await createUser(page, `${prefix}-b`);
       created.push(`${prefix}-a`, `${prefix}-b`);
-      expect(fieldValue(first, 'Id')).toBeTruthy();
+      const firstId = fieldValue(first, 'Id');
+      expect(firstId).toBeTruthy();
       expect(fieldValue(second, 'Id')).toBeTruthy();
 
       await page.goto('/Admin/User');
       await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
       await expect.poll(async () => Number((await totalText(page).innerText()).replace(/\D/g, '')), { timeout: 15_000 }).toBeGreaterThan(2);
 
+      await expect(page.locator('.dynamic-search .el-form-item').first()).toBeVisible({ timeout: 20_000 });
+      const expand = page.locator('.dynamic-search').getByRole('button', { name: '展开', exact: true });
+      if (await expand.isVisible().catch(() => false)) await expand.click();
+
+      const userItem = page
+        .locator('.dynamic-search .el-form-item')
+        .filter({ has: page.locator('.el-form-item__label', { hasText: /^用户/ }) })
+        .first();
+      await userItem.locator('.el-select').click();
+      await userItem.locator('.el-select input').first().fill(`${prefix}-a`);
+      const option = page
+        .locator('.el-select-dropdown:visible .el-select-dropdown__item')
+        .filter({ hasText: `${prefix}-a` })
+        .first();
+      await expect(option).toBeVisible({ timeout: 20_000 });
+      await option.click();
+      await page.keyboard.press('Escape');
+
       const requestPromise = page.waitForRequest((req) => {
         if (!req.url().includes('/api/Admin/User')) return false;
         try {
-          return new URL(req.url()).searchParams.get('q') === prefix;
+          return new URL(req.url()).searchParams.get('userId') === String(firstId);
         } catch {
           return false;
         }
       });
-      await expect(keywordInput(page)).toBeVisible({ timeout: 20_000 });
-      await keywordInput(page).fill(prefix);
-      await keywordInput(page).press('Enter');
+      await page.locator('.dynamic-search').getByRole('button', { name: '查询', exact: true }).click();
       const request = await requestPromise;
-      expect(new URL(request.url()).searchParams.get('q')).toBe(prefix);
+      expect(new URL(request.url()).searchParams.get('userId')).toBe(String(firstId));
 
-      await expect(page.getByText('共 2 条').first()).toBeVisible();
+      await expect(page.getByText('共 1 条').first()).toBeVisible();
       await expect(dataRows(page).filter({ hasText: `${prefix}-a` })).toHaveCount(1);
-      await expect(dataRows(page).filter({ hasText: `${prefix}-b` })).toHaveCount(1);
+      await expect(dataRows(page).filter({ hasText: `${prefix}-b` })).toHaveCount(0);
     });
 
     await test.step('6. 只填必填新增用户，列表与接口均可查到', async () => {

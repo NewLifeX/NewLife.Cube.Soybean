@@ -53,6 +53,7 @@ function searchItem(page: Page, label: string): Locator {
 }
 
 async function expandSearch(page: Page) {
+  await expect(page.locator('.dynamic-search .el-form-item').first()).toBeVisible({ timeout: 20_000 });
   const expand = page.locator('.dynamic-search').getByRole('button', { name: '展开', exact: true });
   if (await expand.isVisible().catch(() => false)) await expand.click();
 }
@@ -93,7 +94,6 @@ test.describe('搜索区控件（真实 /meta）', () => {
     await page.goto('/Admin/User');
     await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
     await expandSearch(page);
-    await page.locator('.dynamic-search input').first().fill(name);
     await pickSelect(page, '启用', '否');
 
     const wait = page.waitForResponse(
@@ -104,9 +104,10 @@ test.describe('搜索区控件（真实 /meta）', () => {
     const hit = (json.data ?? []).find((row: Record<string, unknown>) => fieldValue(row, 'Name') === name);
     expect(hit, '按启用=否过滤后应包含新建的停用用户').toBeTruthy();
     expect(fieldValue(hit!, 'Enable')).toBe(false);
+    expect((json.data ?? []).every((row: Record<string, unknown>) => fieldValue(row, 'Enable') === false)).toBe(true);
   });
 
-  test('枚举单选与关键字组合提交 sex=1', async ({ page }) => {
+  test('枚举单选提交 sex=1 且只返回男性', async ({ page }) => {
     const prefix = unique('sex');
     await createUser(`${prefix}-male`, { Sex: 1 });
     await createUser(`${prefix}-female`, { Sex: 2 });
@@ -114,17 +115,17 @@ test.describe('搜索区控件（真实 /meta）', () => {
     await page.goto('/Admin/User');
     await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
     await expandSearch(page);
-    await page.locator('.dynamic-search input').first().fill(prefix);
     await pickSelect(page, '性别', '男');
 
     const wait = page.waitForResponse(
-      res => res.url().includes('/api/Admin/User') && urlHas(res.url(), 'sex=1') && urlHas(res.url(), `q=${prefix}`)
+      res => res.url().includes('/api/Admin/User') && urlHas(res.url(), 'sex=1')
     );
     await query(page);
     const json = await (await wait).json();
     const names = (json.data ?? []).map((row: Record<string, unknown>) => String(fieldValue(row, 'Name')));
-    expect(names).toEqual([`${prefix}-male`]);
-    await expect(page.locator('.el-table__body tr', { hasText: `${prefix}-female` })).toHaveCount(0);
+    expect(names).toContain(`${prefix}-male`);
+    expect(names).not.toContain(`${prefix}-female`);
+    expect((json.data ?? []).every((row: Record<string, unknown>) => Number(fieldValue(row, 'Sex')) === 1)).toBe(true);
   });
 
   test('数据源多选提交逗号串并过滤角色', async ({ page }) => {
@@ -134,7 +135,6 @@ test.describe('搜索区控件（真实 /meta）', () => {
     await page.goto('/Admin/User');
     await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
     await expandSearch(page);
-    await page.locator('.dynamic-search input').first().fill(name);
 
     await searchItem(page, '角色').locator('.el-select').click();
     const dropdown = page.locator('.el-select-dropdown:visible');
@@ -151,22 +151,39 @@ test.describe('搜索区控件（真实 /meta）', () => {
     expect(names).toContain(name);
   });
 
-  test('模糊搜索只保留匹配行，重置恢复全量', async ({ page }) => {
+  test('用户选择器按姓名搜索提交 userId，重置后请求不再携带该条件', async ({ page }) => {
     const name = unique('kw');
-    await createUser(name);
+    const created = await createUser(name);
+    const id = fieldValue(created, 'Id');
 
     await page.goto('/Admin/User');
     await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
-    await page.locator('.dynamic-search input').first().fill(name);
-    const wait = page.waitForResponse(res => res.url().includes(`q=${name}`) && res.url().includes('/api/Admin/User'));
-    await query(page);
-    await wait;
+    await expandSearch(page);
 
-    await expect(page.locator('.el-table__body tr')).toHaveCount(1);
-    await expect(page.locator('.el-table__body tr').first()).toContainText(name);
+    await searchItem(page, '用户').locator('.el-select').click();
+    await searchItem(page, '用户').locator('.el-select input').first().fill(name);
+    const option = page
+      .locator('.el-select-dropdown:visible .el-select-dropdown__item')
+      .filter({ hasText: name })
+      .first();
+    await expect(option).toBeVisible({ timeout: 20_000 });
+    await option.click();
+    await page.keyboard.press('Escape');
+
+    const wait = page.waitForResponse(
+      res => res.url().includes('/api/Admin/User') && urlHas(res.url(), `userId=${id}`)
+    );
+    await query(page);
+    const json = await (await wait).json();
+    expect(
+      (json.data ?? []).some((row: Record<string, unknown>) => fieldValue(row, 'Name') === name),
+      '应按用户编号找到新建用户'
+    ).toBe(true);
+
+    await expect(page.locator('.el-table__body tr', { hasText: name }).first()).toBeVisible();
 
     const resetWait = page.waitForResponse(
-      res => res.url().includes('/api/Admin/User') && !res.url().includes(`q=${name}`) && res.request().method() === 'GET'
+      res => res.url().includes('/api/Admin/User') && !urlHas(res.url(), `userId=${id}`) && res.request().method() === 'GET'
     );
     await page.locator('.dynamic-search').getByRole('button', { name: '重置', exact: true }).click();
     await resetWait;
@@ -184,7 +201,6 @@ test.describe('搜索区控件（真实 /meta）', () => {
     await page.goto('/Admin/Role');
     await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
     await expandSearch(page);
-    await page.locator('.dynamic-search input').first().fill(name);
     const range = searchItem(page, '更新时间').locator('.el-date-editor input');
     await range.nth(0).click();
     await range.nth(0).fill(start);
@@ -208,7 +224,6 @@ test.describe('搜索区控件（真实 /meta）', () => {
     await page.goto('/Admin/User');
     await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
     await expandSearch(page);
-    await page.locator('.dynamic-search input').first().fill(name);
 
     await searchItem(page, '地区').locator('.el-cascader').click();
     const panel = page.locator('.el-cascader__dropdown:visible');
@@ -220,7 +235,10 @@ test.describe('搜索区控件（真实 /meta）', () => {
     await query(page);
     const json = await (await wait).json();
     const names = (json.data ?? []).map((row: Record<string, unknown>) => String(fieldValue(row, 'Name')));
-    expect(names).toEqual([name]);
+    expect(names).toContain(name);
+    expect((json.data ?? []).every((row: Record<string, unknown>) => Number(fieldValue(row, 'AreaId')) === 110101)).toBe(
+      true
+    );
   });
 
   test('在线条件提交 online=1 且结果少于全量', async ({ page }) => {

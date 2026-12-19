@@ -27,21 +27,33 @@ test.describe('导出与导入', () => {
   test('五种格式均可下载且导出携带当前查询条件', async ({ page }) => {
     await page.goto('/Admin/User');
     await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
-    await page.locator('.dynamic-search input').first().fill('admin');
-    const searchWait = page.waitForResponse(res => res.url().includes('q=admin') && res.url().includes('/api/Admin/User'));
+    await expect(page.locator('.dynamic-search .el-form-item').first()).toBeVisible({ timeout: 20_000 });
+    const sex = page
+      .locator('.dynamic-search .el-form-item')
+      .filter({ has: page.locator('.el-form-item__label', { hasText: /^性别/ }) })
+      .first()
+      .locator('.el-select');
+    await sex.click();
+    const male = page
+      .locator('.el-select-dropdown:visible .el-select-dropdown__item')
+      .filter({ hasText: /^男$/ })
+      .first();
+    await expect(male).toBeVisible({ timeout: 10_000 });
+    await male.click();
+    const searchWait = page.waitForResponse(res => res.url().includes('sex=1') && res.url().includes('/api/Admin/User'));
     await page.locator('.dynamic-search').getByRole('button', { name: '查询', exact: true }).click();
     await searchWait;
 
     for (const format of formats) {
       await page.getByRole('button', { name: '高级' }).click();
       const requestWait = page.waitForRequest(
-        req => req.url().includes(`format=${format.key}`) && decodeURIComponent(req.url()).includes('q=admin')
+        req => req.url().includes(`format=${format.key}`) && decodeURIComponent(req.url()).includes('sex=1')
       );
       const downloadWait = page.waitForEvent('download');
       await page.locator('.el-dropdown-menu:visible .el-dropdown-menu__item').filter({ hasText: format.label }).click();
       const [request, download] = await Promise.all([requestWait, downloadWait]);
 
-      expect(decodeURIComponent(request.url())).toContain('q=admin');
+      expect(decodeURIComponent(request.url())).toContain('sex=1');
       expect(download.suggestedFilename().toLowerCase().endsWith(format.ext)).toBe(true);
       expect(await download.failure()).toBeNull();
     }

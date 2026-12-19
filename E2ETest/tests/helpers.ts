@@ -54,14 +54,26 @@ export async function deleteRows(page: Page, name: string) {
   }
 }
 
-/** 列表页首个关键字搜索框（占位文案随语言变化，不写死） */
+/**
+ * 列表页的关键字搜索框。
+ *
+ * 新 /meta 不再下发 Q 关键字项后，多数实体没有这个控件；只应在确实存在 keyword
+ * 搜索项的实体上使用（存在 `.dynamic-search__keyword`）。
+ */
 export function keywordInput(page: Page) {
-  return page.locator('.dynamic-search input:not([type="hidden"]):visible').first();
+  return page.locator('.dynamic-search__keyword input, .dynamic-search__keyword').first();
 }
 
+/**
+ * 按名称定位记录的兼容辅助：新元数据没有关键字控件时改走 URL 的 q 查询。
+ *
+ * 后端 Search 仍接受 `q`；列表会把 URL 中的标量查询参数作为初始过滤条件，
+ * 因此只验证“找得到新建记录”的旧用例可继续使用。搜索区控件本身的行为
+ * 由 search-controls.spec.ts 按新的元数据控件覆盖。
+ */
 export async function searchKeyword(page: Page, keyword: string) {
-  const input = keywordInput(page);
-  await expect(input).toBeVisible({ timeout: 20_000 });
-  await input.fill(keyword);
-  await input.press('Enter');
+  const url = new URL(page.url());
+  url.searchParams.set('q', keyword);
+  await page.goto(url.toString(), { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('.entity-list')).toBeVisible({ timeout: 30_000 });
 }
