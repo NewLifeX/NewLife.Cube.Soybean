@@ -24,8 +24,8 @@ test('登录后侧边栏展示后端下发菜单', async ({ page }) => {
 
   await expect(page.getByText('系统管理').first()).toBeVisible({ timeout: 30_000 });
 
-  // 多级菜单默认折叠：先展开“控件演示”，再断言其下“字段类型测试”
+  // 多级菜单默认折叠：先展开“测试中心”，再断言其下“字段类型测试”
   const child = page.getByText('字段类型测试').first();
-  if (!(await child.isVisible())) await page.getByText('控件演示').first().click();
+  if (!(await child.isVisible())) await page.getByText('测试中心').first().click();
   await expect(child).toBeVisible({ timeout: 10_000 });
 });
