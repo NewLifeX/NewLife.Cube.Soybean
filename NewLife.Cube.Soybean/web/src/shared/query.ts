@@ -138,19 +138,47 @@ export function mapUrlParamsToSearchValues(
   const values: Record<string, unknown> = {};
   for (const control of controls) {
     if (isRangeSearchKind(control.kind)) {
-      const start = query[control.key];
-      const end = control.endKey ? query[control.endKey] : undefined;
+      // 查询参数大小写不固定（例如 ?userId 对应字段 UserId），统一按字段名忽略大小写取值
+      const start = getFieldValue(query, control.key);
+      const end = control.endKey ? getFieldValue(query, control.endKey) : undefined;
       if (!isBlankValue(start) || !isBlankValue(end)) values[control.key] = [start ?? '', end ?? ''];
       continue;
     }
     if (control.kind === 'fileExists') {
-      const raw = query[control.key];
+      const raw = getFieldValue(query, control.key);
       if (raw === 1 || raw === '1' || raw === true) values[control.key] = true;
       continue;
     }
-    if (!isBlankValue(query[control.key])) values[control.key] = query[control.key];
+    const value = getFieldValue(query, control.key);
+    if (!isBlankValue(value)) values[control.key] = value;
   }
   return values;
+}
+
+/** 路由查询里不属于列表过滤条件的键 */
+const LIST_QUERY_IGNORED_KEYS = new Set(['tab', 'from', '_query']);
+
+/**
+ * 取 URL 中可作为列表初始过滤条件的标量参数。
+ *
+ * - 仅保留字符串 / 数字等标量；数组只取第一个非空项；
+ * - 忽略页内标签 `tab`、来源 `from` 与 AI 上下文 `_query` 这类非过滤参数；
+ * - 不写 localStorage，刷新页面即通过 URL 恢复过滤条件。
+ *
+ * @param query 路由 query
+ * @returns 作为列表 baseQuery 的过滤条件
+ */
+export function pickListQuery(query: Record<string, unknown> | null | undefined): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (LIST_QUERY_IGNORED_KEYS.has(key.toLowerCase())) continue;
+    const raw = Array.isArray(value) ? value.find(item => !isBlankValue(item)) : value;
+    if (raw === null || raw === undefined) continue;
+    if (typeof raw !== 'string' && typeof raw !== 'number' && typeof raw !== 'boolean') continue;
+    const text = String(raw).trim();
+    if (text) result[key] = text;
+  }
+  return result;
 }
 
 /**

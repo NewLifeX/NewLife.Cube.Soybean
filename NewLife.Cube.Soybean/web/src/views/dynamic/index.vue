@@ -14,6 +14,7 @@ import LovPage from './pages/lov-page.vue';
 import EntityFormPage from './pages/form-page.vue';
 import { findSettingsEntry } from './settings/use-settings';
 import { isTenantMemberPath } from '@/shared/extra-routes';
+import { pickListQuery } from '@/shared/query';
 
 defineOptions({ name: 'DynamicPage' });
 
@@ -72,6 +73,9 @@ const isNotifySend = computed(() => normalizedPath.value === '/admin/notificatio
  * 所以该路径由 `cube-routes` 的控制器/动作用例补注册，这里只负责分派。
  */
 const isTenantMember = computed(() => isTenantMemberPath(normalizedPath.value));
+
+/** 深链查询参数（如 UserNav 的 ?userId= / ?channel=）作为列表初始过滤条件 */
+const listQuery = computed(() => pickListQuery(route.query as Record<string, unknown>));
 </script>
 
 <template>
@@ -85,5 +89,5 @@ const isTenantMember = computed(() => isTenantMemberPath(normalizedPath.value));
   <NotificationSendPage v-else-if="isNotifySend" />
   <SettingsPage v-else-if="settingsEntry" :controller="settingsEntry.controller" />
   <EntityFormPage v-else-if="formRoute" :key="currentPath" :type="formRoute.type" :mode="formRoute.mode" />
-  <EntityList v-else :key="apiType" :type="apiType" :title="title" />
+  <EntityList v-else :key="apiType" :type="apiType" :title="title" :base-query="listQuery" />
 </template>

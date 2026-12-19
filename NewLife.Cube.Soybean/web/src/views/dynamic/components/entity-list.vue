@@ -127,6 +127,10 @@ const errorMessage = ref('');
 const metaUnavailable = ref(false);
 const metaError = ref('');
 const searchParams = ref<Record<string, unknown>>({ ...props.baseQuery });
+/** 非嵌入列表用 URL 查询回填搜索表单（嵌入式关联列表有自己的 baseQuery） */
+const searchInitialQuery = computed<Record<string, unknown>>(() =>
+  props.embedded ? {} : (route.query as Record<string, unknown>)
+);
 const sortParams = ref<Record<string, unknown>>({});
 
 /** 表头排序箭头（首次主键降序时同步显示） */
@@ -1484,6 +1488,7 @@ onMounted(reload);
         v-if="controls.length && !backendTree"
         :controls="controls"
         :loading="loading"
+        :initial-query="searchInitialQuery"
         @search="handleSearch"
         @reset="handleReset"
       />

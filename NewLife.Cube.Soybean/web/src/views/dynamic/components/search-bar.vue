@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { cubeApi } from '@/api/cube';
-import { buildSearchParams } from '@/shared/query';
+import { buildSearchParams, mapUrlParamsToSearchValues } from '@/shared/query';
 import { $t } from '@/locales';
 import { type SearchControl, dictValueOf } from '../shared';
 import AreaSelect from './area-select.vue';
@@ -14,6 +14,8 @@ defineOptions({ name: 'DynamicSearchBar' });
 interface Props {
   controls: SearchControl[];
   loading?: boolean;
+  /** URL 查询参数回填（如 UserNav 的 ?userId=） */
+  initialQuery?: Record<string, unknown>;
 }
 
 const props = withDefaults(defineProps<Props>(), { loading: false });
@@ -112,13 +114,30 @@ function handleSearch() {
 
 function handleReset() {
   resetModel();
+  applyInitialQuery();
   emit('reset');
+}
+
+/** 把 URL 查询参数回填到搜索表单，保持 UserNav 等深链过滤在界面上可见 */
+function applyInitialQuery() {
+  if (!props.initialQuery) return;
+  const values = mapUrlParamsToSearchValues(
+    props.initialQuery,
+    props.controls.map(control => ({
+      name: control.field.name,
+      kind: control.kind,
+      key: control.key,
+      endKey: control.endKey
+    }))
+  );
+  Object.assign(model, values);
 }
 
 watch(
   () => props.controls,
   () => {
     resetModel();
+    applyInitialQuery();
     loadLovOptions();
   },
   { immediate: true }
