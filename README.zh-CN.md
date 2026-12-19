@@ -20,6 +20,7 @@
 - 字段元数据驱动：列表、表单、搜索与详情全部由后端 `meta` 动态渲染，新增实体无需前端开发。
 - 共享 npm 核心：基于 `@newlifex/cube` 的 API、页面逻辑、字段映射与认证，多皮肤共享框架无关核心。
 - 完整的第三代功能面：密码/短信/邮箱登录、MFA、OAuth、注册/激活/找回密码、个人中心与安全中心、多标签外壳、拼音菜单搜索、通知、列偏好、图表、导入导出、树形列表、全量 ItemType 表单控件、用户详情关联 Tab 与 AI 助手。
+- 账户/用户导航（UserNav）：本人可在资料 / 账号安全 / 我的租户之间切换；系统管理员查看用户时显示用户摘要与资料详情 / 关联账号 / 令牌 / OAuth 日志 / 操作日志 / 通知记录，同时保留用户详情的页内关联 Tabs。
 - 多皮肤切换：魔方自动发现已引用的皮肤包，通过 `SpaSkin` 设置切换。
 
 ## 界面预览
@@ -35,7 +36,10 @@
   </tr>
   <tr>
     <td align="center"><a href="Doc/screenshots/zh-CN/form.png"><img src="Doc/screenshots/zh-CN/form.png" width="480" alt="表单页"></a><br><sub>表单页 · 元数据驱动控件</sub></td>
-    <td align="center"><a href="Doc/screenshots/zh-CN/user-center.png"><img src="Doc/screenshots/zh-CN/user-center.png" width="480" alt="用户中心"></a><br><sub>用户中心 · 资料与安全</sub></td>
+    <td align="center"><a href="Doc/screenshots/zh-CN/user-center.png"><img src="Doc/screenshots/zh-CN/user-center.png" width="480" alt="用户中心"></a><br><sub>用户中心 · 账户导航与安全</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><a href="Doc/screenshots/zh-CN/user-detail.png"><img src="Doc/screenshots/zh-CN/user-detail.png" width="900" alt="用户详情"></a><br><sub>用户详情 · 用户上下文导航与关联 Tabs</sub></td>
   </tr>
   <tr>
     <td align="center"><a href="Doc/screenshots/zh-CN/ai-assistant.png"><img src="Doc/screenshots/zh-CN/ai-assistant.png" width="480" alt="AI 助手"></a><br><sub>AI 助手 · 流式对话与表单填充</sub></td>

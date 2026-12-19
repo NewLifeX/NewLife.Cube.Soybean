@@ -303,7 +303,7 @@ async function createDesktopContext(browser, lang) {
   return context;
 }
 
-/** 登录页、工作台、列表、表单、用户中心 */
+/** 登录页、工作台、列表、表单、用户详情、用户中心 */
 async function captureMain(browser, lang) {
   const shots = [];
   const context = await createDesktopContext(browser, lang);
@@ -341,6 +341,18 @@ async function captureMain(browser, lang) {
   shots.push(await shot(page, lang, 'form'));
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
+
+  // 用户详情：UserNav 管理员上下文（用户摘要 + 六项导航）+ 保留的页内关联 Tabs
+  await page.goto('/Admin/User', { waitUntil: 'domcontentloaded' });
+  await page.locator('.entity-list').waitFor({ state: 'visible', timeout: 30_000 });
+  const detailRow = page.locator('.entity-list__table .el-table__body tr').first();
+  await detailRow.waitFor({ state: 'visible', timeout: 30_000 });
+  await detailRow.getByRole('button', { name: /详情|Detail/i }).click();
+  await page.waitForURL(/\/Admin\/User\/Detail\/\d+/, { timeout: 30_000 });
+  await page.locator('.user-detail').waitFor({ state: 'visible', timeout: 30_000 });
+  await page.locator('[data-testid="user-nav"]').waitFor({ state: 'visible', timeout: 30_000 });
+  await settle(page, 900);
+  shots.push(await shot(page, lang, 'user-detail'));
 
   // 用户中心：安全设置
   await page.goto('/profile/security', { waitUntil: 'domcontentloaded' });

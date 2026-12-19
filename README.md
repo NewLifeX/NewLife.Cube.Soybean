@@ -20,6 +20,7 @@ The **Soybean skin** for the third-generation Web API front end of Cube (NewLife
 - Metadata driven: lists, forms, search and detail pages are rendered from backend `meta`; adding an entity needs no front-end work.
 - Shared npm core: uses `@newlifex/cube` for API, page logic, field mapping and auth; the framework-agnostic core is shared by all Cube skins.
 - Complete third-generation feature set: password/SMS/email login, MFA, OAuth, register/activate/forgot password, profile and security center, multi-tab shell, menu search with pinyin, notifications, column preferences, charts, import/export, tree lists, full ItemType form controls, user detail with related tabs, and an AI assistant.
+- Account/user navigation (`UserNav`): profile / account security / my tenants for the signed-in user, and a user summary plus profile details / linked accounts / tokens / OAuth logs / activity logs / notification records when a system administrator views a user; the existing related tabs in user detail stay.
 - Skin switching: Cube auto-discovers referenced skin packages; switch with the `SpaSkin` setting.
 
 ## Screenshots
@@ -35,7 +36,10 @@ The **Soybean skin** for the third-generation Web API front end of Cube (NewLife
   </tr>
   <tr>
     <td align="center"><a href="Doc/screenshots/en-US/form.png"><img src="Doc/screenshots/en-US/form.png" width="480" alt="Form"></a><br><sub>Form · metadata-driven controls</sub></td>
-    <td align="center"><a href="Doc/screenshots/en-US/user-center.png"><img src="Doc/screenshots/en-US/user-center.png" width="480" alt="Account center"></a><br><sub>Account center · profile & security</sub></td>
+    <td align="center"><a href="Doc/screenshots/en-US/user-center.png"><img src="Doc/screenshots/en-US/user-center.png" width="480" alt="Account center"></a><br><sub>Account center · UserNav & security</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><a href="Doc/screenshots/en-US/user-detail.png"><img src="Doc/screenshots/en-US/user-detail.png" width="900" alt="User details"></a><br><sub>User details · user context navigation & related tabs</sub></td>
   </tr>
   <tr>
     <td align="center"><a href="Doc/screenshots/en-US/ai-assistant.png"><img src="Doc/screenshots/en-US/ai-assistant.png" width="480" alt="AI assistant"></a><br><sub>AI assistant · streaming chat & form fill</sub></td>
