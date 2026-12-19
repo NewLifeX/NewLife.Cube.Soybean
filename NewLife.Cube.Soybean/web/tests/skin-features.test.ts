@@ -75,6 +75,30 @@ test('search-control: 关键字按字段名提交，字符串数据源仍渲染�
   assert.equal(category.key, 'Category');
 });
 
+test('search-control: 优先使用 /meta 下发的 queryName 作为提交参数名', () => {
+  const role = buildSearchControl(
+    field({ name: 'RoleId', queryName: 'roleId', typeName: 'Int32', dataSource: { 1: '管理员' } })
+  );
+  assert.equal(role.kind, 'select');
+  assert.equal(role.key, 'roleId');
+
+  const range = buildSearchControl(
+    field({ name: 'UpdateTime', queryName: 'dtStart', typeName: 'DateTime', kind: 'range', end: 'dtEnd' })
+  );
+  assert.equal(range.kind, 'datetimeRange');
+  assert.equal(range.key, 'dtStart');
+  assert.equal(range.endKey, 'dtEnd');
+
+  const user = buildSearchControl(field({ name: 'UserId', queryName: 'userId', itemType: 'user' }));
+  assert.equal(user.kind, 'user');
+  assert.equal(user.key, 'userId');
+
+  // 后端若把 Q 的 queryName 下发为 q，也要能识别成关键字控件
+  const keyword = buildSearchControl(field({ name: 'Q', queryName: 'q', kind: 'keyword' }));
+  assert.equal(keyword.kind, 'keyword');
+  assert.equal(keyword.key, 'q');
+});
+
 test('query: 区间/布尔参数拼接', () => {
   const params = buildSearchParams(
     {

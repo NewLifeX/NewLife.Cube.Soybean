@@ -138,6 +138,16 @@ const NUMERIC_TYPE_NAMES = new Set([
 ]);
 
 /**
+ * 搜索字段提交到后端的参数名。
+ *
+ * 新版 /meta 下发 `queryName`（小驼峰，且可避开保留参数）；缺失时退回字段名。
+ */
+export function searchQueryKey(field: DataField): string {
+  const name = field.name || '';
+  return String(field.queryName || '').trim() || name;
+}
+
+/**
  * 根据字段元数据推断搜索控件
  *
  * 判定顺序对齐《皮肤功能清单》§3.11：`lovCode`/`dataSource` 优先于 CLR 类型，
@@ -145,64 +155,65 @@ const NUMERIC_TYPE_NAMES = new Set([
  */
 export function buildSearchControl(field: DataField): SearchControl {
   const name = field.name || '';
+  const queryKey = searchQueryKey(field);
   const typeName = (field.typeName || '').toLowerCase();
   const itemType = (field.itemType || '').toLowerCase();
-  const endKey = field.end || `${name}End`;
+  const endKey = field.end || `${queryKey}End`;
 
   if (field.kind === 'range') {
     if (isDateType(typeName)) {
       const dateOnly = typeName === 'date' || itemType === 'date' || /(date|day)$/i.test(name);
-      return { field, kind: dateOnly ? 'dateRange' : 'datetimeRange', key: name, endKey };
+      return { field, kind: dateOnly ? 'dateRange' : 'datetimeRange', key: queryKey, endKey };
     }
     if (typeName === 'timespan' || itemType.includes('timespan'))
-      return { field, kind: 'timeSpanRange', key: name, endKey };
-    if (isNumberType(typeName)) return { field, kind: 'numberRange', key: name, endKey };
+      return { field, kind: 'timeSpanRange', key: queryKey, endKey };
+    if (isNumberType(typeName)) return { field, kind: 'numberRange', key: queryKey, endKey };
     // 无数据源的纯数值列：区间查询对运维无意义，关联键也不是（SPA-20r），直接不渲染该搜索项
-    if (NUMERIC_TYPE_NAMES.has(typeName)) return { field, kind: 'hidden', key: name };
-    return { field, kind: 'range', key: name, endKey };
+    if (NUMERIC_TYPE_NAMES.has(typeName)) return { field, kind: 'hidden', key: queryKey };
+    return { field, kind: 'range', key: queryKey, endKey };
   }
 
-  if (field.kind === 'keyword' || name === 'q' || name.toLowerCase() === 'q') {
+  if (field.kind === 'keyword' || name === 'q' || name.toLowerCase() === 'q' || queryKey.toLowerCase() === 'q') {
     // 关键字按字段名提交（默认 q，日志等实体可能是 Q），与后端 Search 读取的键保持一致
-    return { field, kind: 'keyword', key: name || 'q' };
+    return { field, kind: 'keyword', key: queryKey || 'q' };
   }
 
   // 附件存在性：附件前缀 → 布尔开关
   if (itemType.startsWith('image') || itemType.startsWith('file')) {
-    return { field, kind: 'fileExists', key: name };
+    return { field, kind: 'fileExists', key: queryKey };
   }
-  if (itemType.startsWith('area')) return { field, kind: 'area', key: name };
+  if (itemType.startsWith('area')) return { field, kind: 'area', key: queryKey };
   // 大基数关联（用户等）：远程模糊选择，提交关联编号
-  if (itemType === 'user') return { field, kind: 'user', key: name };
+  if (itemType === 'user') return { field, kind: 'user', key: queryKey };
 
-  if (typeName === 'boolean') return { field, kind: 'bool', key: name };
+  if (typeName === 'boolean') return { field, kind: 'bool', key: queryKey };
 
   // 值集/数据字典优先于数值类型：有选项的字段一律下拉
   if (field.lovCode && !field.dataSource) {
-    return { field, kind: isMultiField(field) ? 'lovMulti' : 'lov', key: name };
+    return { field, kind: isMultiField(field) ? 'lovMulti' : 'lov', key: queryKey };
   }
   if (field.dataSource) {
-    return { field, kind: isMultiField(field) ? 'multiSelect' : 'select', key: name };
+    return { field, kind: isMultiField(field) ? 'multiSelect' : 'select', key: queryKey };
   }
-  if (itemType.includes('multipleselect')) return { field, kind: 'multiSelect', key: name };
-  if (itemType.includes('singleselect')) return { field, kind: 'select', key: name };
+  if (itemType.includes('multipleselect')) return { field, kind: 'multiSelect', key: queryKey };
+  if (itemType.includes('singleselect')) return { field, kind: 'select', key: queryKey };
 
   // 关联表映射（mapField + mapProvider）：无数据源的大基数关联改为远程模糊选择，提交关联键（SPA-20r）
   if (readMapProvider(field as unknown as Record<string, unknown>)) {
-    return { field, kind: 'map', key: name };
+    return { field, kind: 'map', key: queryKey };
   }
 
   if (isDateType(typeName)) {
     const dateOnly = typeName === 'date' || itemType === 'date' || /(date|day)$/i.test(name);
-    return { field, kind: dateOnly ? 'date' : 'datetime', key: name };
+    return { field, kind: dateOnly ? 'date' : 'datetime', key: queryKey };
   }
 
-  if (typeName === 'timespan' || itemType.includes('timespan')) return { field, kind: 'number', key: name };
+  if (typeName === 'timespan' || itemType.includes('timespan')) return { field, kind: 'number', key: queryKey };
 
   // 无数据源、无映射的纯数值列：单值区间对运维无意义，按 SPA-20r 约定不渲染该搜索项
-  if (isNumberType(typeName)) return { field, kind: 'hidden', key: name };
+  if (isNumberType(typeName)) return { field, kind: 'hidden', key: queryKey };
 
-  return { field, kind: 'text', key: name };
+  return { field, kind: 'text', key: queryKey };
 }
 
 export interface SearchValues {
