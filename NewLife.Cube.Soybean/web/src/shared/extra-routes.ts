@@ -66,14 +66,20 @@ export function isTenantMemberPath(path: string | undefined | null): boolean {
   return isExtraRoutePath(path);
 }
 
-/** 路由名：/Admin/TenantUser/Manage → Extra_Admin_TenantUser_Manage */
+/**
+ * 路由名：/Admin/TenantUser/Manage → ExtraAdminTenantUserManage。
+ *
+ * elegant-router 把下划线 `_` 当作嵌套路由的层级分隔符（单级路由名不能带下划线），
+ * 否则 `layout.base$view.dynamic` 会被整体当作布局名而找不到布局。
+ */
 export function extraRouteName(path: string): string {
   const name = normalizeExtraPath(path)
     .split('/')
     .filter(Boolean)
     .map(segment => segment.replace(/[^\w-]/g, ''))
-    .join('_');
-  return `Extra_${name}`;
+    .map(segment => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .join('');
+  return `Extra${name}`;
 }
 
 /**

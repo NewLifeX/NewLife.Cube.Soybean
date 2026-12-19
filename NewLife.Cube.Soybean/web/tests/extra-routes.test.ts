@@ -54,6 +54,7 @@ test('SPA-63r 补充路由进入守卫的路径集合（不再落到 not-found�
   const manage = extra.find(route => route.path === '/Admin/TenantUser/Manage');
   assert.ok(manage, '生成成员管理路由');
   assert.equal(manage?.name, extraRouteName('/Admin/TenantUser/Manage'));
+  assert.equal(String(manage?.name).includes('_'), false, '单级补充路由名不能带下划线（elegant-router 的层级分隔符）');
   assert.equal(manage?.meta?.hideInMenu, true, '不是菜单项，不进侧栏');
 });
 
