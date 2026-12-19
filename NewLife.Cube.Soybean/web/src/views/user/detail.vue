@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { PageMeta, UserInfo } from '@newlifex/cube';
 import { hasPermissionAction, parsePermissionString } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { getFieldValue } from '@/shared/field-lookup';
 import { relationQuery, resolveUserCard, USER_CARD_TITLES } from '@/shared/user-card';
+import { parseUserId } from '@/shared/user-nav';
 import { useAuthStore } from '@/store/modules/auth';
 import { formatCell } from '@/views/dynamic/shared';
 import EntityList from '@/views/dynamic/components/entity-list.vue';
@@ -24,7 +25,13 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 
-const userId = computed(() => String(props.id || route.params.id || ''));
+/** 用户编号：路由参数优先，其次 userId / Id / id 查询参数；仅接受正整数 */
+const normalizedUserId = computed(() => {
+  const fromRoute = parseUserId(props.id ?? route.params.id);
+  if (fromRoute) return fromRoute;
+  return parseUserId(route.query.userId) || parseUserId(route.query.Id) || parseUserId(route.query.id);
+});
+const userId = computed(() => (normalizedUserId.value ? String(normalizedUserId.value) : ''));
 const loading = ref(false);
 const error = ref('');
 const meta = ref<PageMeta | null>(null);
@@ -205,6 +212,9 @@ function changeTab(name: string | number) {
 async function load() {
   if (!userId.value) {
     error.value = 'notfound';
+    loading.value = false;
+    meta.value = null;
+    detail.value = {};
     return;
   }
   loading.value = true;
@@ -221,7 +231,9 @@ async function load() {
     const tab = String(route.query.tab || 'basic');
     activeTab.value = tab;
   } catch (e) {
-    const status = (e as { response?: { status?: number } })?.response?.status;
+    const status =
+      (e as { response?: { status?: number }; status?: number })?.response?.status ??
+      (e as { status?: number })?.status;
     error.value = status === 404 ? 'notfound' : 'failed';
   } finally {
     loading.value = false;
@@ -235,11 +247,21 @@ function onRelationLoaded(key: string, total: number) {
 watch(
   () => route.query.tab,
   value => {
-    if (value) activeTab.value = String(value);
+    activeTab.value = String(value || 'basic');
   }
 );
 
-onMounted(load);
+watch(
+  normalizedUserId,
+  () => {
+    counts.value = {};
+    meta.value = null;
+    detail.value = {};
+    activeTab.value = String(route.query.tab || 'basic');
+    void load();
+  },
+  { immediate: true }
+);
 </script>
 
 <template>

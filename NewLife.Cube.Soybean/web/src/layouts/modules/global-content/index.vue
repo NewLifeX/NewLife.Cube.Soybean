@@ -5,6 +5,7 @@ import { useAppStore } from '@/store/modules/app';
 import { useThemeStore } from '@/store/modules/theme';
 import { useRouteStore } from '@/store/modules/route';
 import { useTabStore } from '@/store/modules/tab';
+import UserNav from '@/components/user-nav.vue';
 
 defineOptions({ name: 'GlobalContent' });
 
@@ -32,6 +33,7 @@ function resetScroll() {
 </script>
 
 <template>
+  <UserNav />
   <RouterView v-slot="{ Component, route }">
     <Transition
       :name="transitionName"

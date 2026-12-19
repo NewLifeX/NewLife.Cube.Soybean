@@ -290,7 +290,7 @@ declare namespace App {
       key: LangType;
     };
 
-    type I18nRouteKey = Exclude<RouteKey, 'root' | 'not-found'> | 'profile' | 'security';
+    type I18nRouteKey = Exclude<RouteKey, 'root' | 'not-found'> | 'profile' | 'security' | 'tenants';
 
     type FormMsg = {
       required: string;
@@ -745,6 +745,46 @@ declare namespace App {
           close: string;
           failed: string;
           enableHint: string;
+        };
+        userNav: {
+          ariaLabel: string;
+          accountEyebrow: string;
+          accountTitle: string;
+          accountProfile: string;
+          accountSecurity: string;
+          accountTenants: string;
+          adminContext: string;
+          backToUsers: string;
+          userFallback: string;
+          detail: string;
+          binds: string;
+          tokens: string;
+          oauth: string;
+          logs: string;
+          notices: string;
+        };
+        tenants: {
+          title: string;
+          subtitle: string;
+          current: string;
+          code: string;
+          role: string;
+          status: string;
+          joinedAt: string;
+          enabled: string;
+          disabled: string;
+          switch: string;
+          switching: string;
+          systemConsole: string;
+          noTenants: string;
+          empty: string;
+          disabledField: string;
+          disabledHint: string;
+          loadFailed: string;
+          switchConfirm: string;
+          switchSuccess: string;
+          switchFailed: string;
+          backProfile: string;
         };
         userDetail: {
           title: string;

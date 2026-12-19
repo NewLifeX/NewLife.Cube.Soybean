@@ -56,6 +56,24 @@ const extraRoutes: RouteRecordRaw[] = [
     ]
   },
   {
+    name: 'profile-tenants',
+    path: '/profile/tenants',
+    component: BaseLayout,
+    children: [
+      {
+        name: 'profile_tenants',
+        path: '',
+        component: () => import('@/views/profile/tenants.vue'),
+        meta: {
+          title: 'tenants',
+          i18nKey: 'route.tenants',
+          icon: 'mdi:office-building-outline',
+          hideInMenu: true
+        }
+      }
+    ]
+  },
+  {
     name: 'notify-center',
     path: '/notify',
     component: BaseLayout,
@@ -109,6 +127,24 @@ const extraRoutes: RouteRecordRaw[] = [
     ]
   },
   {
+    name: 'admin-user-detail-query',
+    path: '/Admin/User/Detail',
+    component: BaseLayout,
+    children: [
+      {
+        name: 'admin_user_detail_query',
+        path: '',
+        component: () => import('@/views/user/detail.vue'),
+        meta: {
+          title: 'userDetail',
+          i18nKey: 'page.userDetail.title',
+          icon: 'mdi:account-details-outline',
+          hideInMenu: true
+        }
+      }
+    ]
+  },
+  {
     name: 'admin-user-detail',
     path: '/Admin/User/Detail/:id',
     component: BaseLayout,
@@ -118,7 +154,12 @@ const extraRoutes: RouteRecordRaw[] = [
         path: '',
         component: () => import('@/views/user/detail.vue'),
         props: true,
-        meta: { title: 'userDetail', icon: 'mdi:account-details-outline', hideInMenu: true }
+        meta: {
+          title: 'userDetail',
+          i18nKey: 'page.userDetail.title',
+          icon: 'mdi:account-details-outline',
+          hideInMenu: true
+        }
       }
     ]
   }
