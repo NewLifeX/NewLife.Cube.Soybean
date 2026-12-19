@@ -22,10 +22,10 @@ test('登录后侧边栏展示后端下发菜单', async ({ page }) => {
   await page.goto('/workbench');
   await expect(page.locator('.workbench')).toBeVisible({ timeout: 60_000 });
 
-  await expect(page.getByText('系统管理').first()).toBeVisible({ timeout: 30_000 });
-
-  // 多级菜单默认折叠：先展开“测试中心”，再断言其下“字段类型测试”
-  const child = page.getByText('字段类型测试').first();
-  if (!(await child.isVisible())) await page.getByText('测试中心').first().click();
-  await expect(child).toBeVisible({ timeout: 10_000 });
+  // 不再依赖已下线的演示 Area（测试中心/字段类型测试）：展开系统管理后断言其后端菜单子项
+  const menu = page.locator('.el-menu').first();
+  await expect(menu.getByText('系统管理', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await menu.getByText('系统管理', { exact: true }).click();
+  await expect(menu.getByText('用户', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(menu.getByText('角色', { exact: true })).toBeVisible();
 });
