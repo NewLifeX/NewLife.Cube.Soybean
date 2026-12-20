@@ -13,12 +13,39 @@ permissions:
 jobs:
   build-publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # 只判断 secret 是否存在，令牌本身只出现在发布步骤
+      HAS_NUGET_KEY: ${{ (secrets.NUGET_KEY || secrets.NUGET_API_KEY) != '' }}
 
     steps:
     - name: Checkout
       uses: actions/checkout@v7
       with:
         fetch-depth: 0
+
+    # 正式发版门禁：上游包出现 -beta/-rc/-preview 时停止，避免把预发布依赖发成稳定版
+    - name: Verify stable dependency gate
+      run: |
+        python3 - <<'PY'
+        import json, sys, xml.etree.ElementTree as ET
+        bad = []
+        tree = ET.parse('NewLife.Cube.Soybean/NewLife.Cube.Soybean.csproj')
+        for ref in tree.findall('.//PackageReference'):
+            name = ref.get('Include', '')
+            version = ref.get('Version', '')
+            if name.startswith('NewLife.') and '-' in version:
+                bad.append(f'{name} {version}')
+        with open('NewLife.Cube.Soybean/web/package.json', encoding='utf-8') as stream:
+            package = json.load(stream)
+        cube = package.get('dependencies', {}).get('@newlifex/cube', '')
+        if '-' in cube:
+            bad.append(f'@newlifex/cube {cube}')
+        if bad:
+            print('Stable release is blocked by prerelease dependencies: ' + '; '.join(bad))
+            print('Wait for upstream stable packages, update the references, rerun tests, then tag again.')
+            sys.exit(1)
+        PY
 
     - name: Setup pnpm
       uses: pnpm/action-setup@v6
@@ -37,6 +64,7 @@ jobs:
       run: |
         pnpm install --frozen-lockfile
         pnpm build
+        pnpm test:unit
 
     - name: Setup dotNET
       uses: actions/setup-dotnet@v6
@@ -56,13 +84,24 @@ jobs:
     - name: Pack
       run: dotnet pack --no-build --version-suffix ${{ env.VERSION }} -c Release -o out NewLife.Cube.Soybean/NewLife.Cube.Soybean.csproj
 
+    # 两条发布通道：优先使用仓库 Secrets 的长期 API Key；未配置时再走 NuGet OIDC 可信发布
     - name: NuGet login (OIDC)
       id: nuget-login
+      if: env.HAS_NUGET_KEY != 'true'
       uses: NuGet/login@v1
       with:
         user: BigStone
 
-    - name: Publish
+    - name: Publish to GitHub Packages
       run: |
         dotnet nuget push ./out/*.nupkg --skip-duplicate --source https://nuget.pkg.github.com/NewLifeX/index.json --api-key ${{ github.token }}
-        dotnet nuget push ./out/*.nupkg --skip-duplicate --source https://api.nuget.org/v3/index.json --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+
+    - name: Publish to NuGet.org
+      env:
+        NUGET_API_KEY: ${{ secrets.NUGET_KEY || secrets.NUGET_API_KEY || steps.nuget-login.outputs.NUGET_API_KEY }}
+      run: |
+        if [ -z "$NUGET_API_KEY" ]; then
+          echo "::error::未取到 NuGet 令牌：请在仓库 Secrets 配置 NUGET_KEY（每月轮换），或在 nuget.org 为 NewLifeX/NewLife.Cube.Soybean 的发布工作流配置可信发布策略"
+          exit 1
+        fi
+        dotnet nuget push ./out/*.nupkg --skip-duplicate --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"

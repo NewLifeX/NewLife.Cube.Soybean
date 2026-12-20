@@ -17,6 +17,10 @@ permissions:
 jobs:
   build-publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # 只判断 secret 是否存在，令牌本身只出现在发布步骤
+      HAS_NUGET_KEY: ${{ (secrets.NUGET_KEY || secrets.NUGET_API_KEY) != '' }}
 
     steps:
     - name: Checkout
@@ -41,6 +45,7 @@ jobs:
       run: |
         pnpm install --frozen-lockfile
         pnpm build
+        pnpm test:unit
 
     - name: Setup dotNET
       uses: actions/setup-dotnet@v6
@@ -60,15 +65,26 @@ jobs:
     - name: Pack
       run: dotnet pack --no-build --version-suffix ${{ env.VERSION }} -c Release -o out NewLife.Cube.Soybean/NewLife.Cube.Soybean.csproj
 
+    # 两条发布通道：优先使用仓库 Secrets 的长期 API Key；未配置时再走 NuGet OIDC 可信发布
     - name: NuGet login (OIDC)
       id: nuget-login
-      if: github.event_name != 'pull_request'
+      if: github.event_name != 'pull_request' && env.HAS_NUGET_KEY != 'true'
       uses: NuGet/login@v1
       with:
         user: BigStone
 
-    - name: Publish
+    - name: Publish to GitHub Packages
       if: github.event_name != 'pull_request'
       run: |
         dotnet nuget push ./out/*.nupkg --skip-duplicate --source https://nuget.pkg.github.com/NewLifeX/index.json --api-key ${{ github.token }}
-        dotnet nuget push ./out/*.nupkg --skip-duplicate --source https://api.nuget.org/v3/index.json --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+
+    - name: Publish to NuGet.org
+      if: github.event_name != 'pull_request'
+      env:
+        NUGET_API_KEY: ${{ secrets.NUGET_KEY || secrets.NUGET_API_KEY || steps.nuget-login.outputs.NUGET_API_KEY }}
+      run: |
+        if [ -z "$NUGET_API_KEY" ]; then
+          echo "::error::未取到 NuGet 令牌：请在仓库 Secrets 配置 NUGET_KEY（每月轮换），或在 nuget.org 为 NewLifeX/NewLife.Cube.Soybean 的发布工作流配置可信发布策略"
+          exit 1
+        fi
+        dotnet nuget push ./out/*.nupkg --skip-duplicate --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
