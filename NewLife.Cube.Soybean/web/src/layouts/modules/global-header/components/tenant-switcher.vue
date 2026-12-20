@@ -11,10 +11,11 @@ defineOptions({ name: 'TenantSwitcher' });
 const authStore = useAuthStore();
 const switching = ref(false);
 
-/** 可切换租户：系统管理员额外拥有“系统管理”（tenantId=0）入口 */
+/** 可切换租户：当前在某个租户内时，所有用户都可返回“系统管理”（tenantId=0） */
 const tenants = computed<TenantItem[]>(() => {
   const list = Array.isArray(authStore.cubeInfo.tenants) ? [...authStore.cubeInfo.tenants] : [];
-  if (authStore.cubeInfo.isSystemAdmin === true && !list.some(item => item.id === 0)) {
+  const current = Number(authStore.cubeInfo.tenantId ?? 0) || 0;
+  if (current !== 0 && !list.some(item => item.id === 0)) {
     list.unshift({ id: 0, code: 'system', name: $t('page.shell.tenantSystem') });
   }
   return list;

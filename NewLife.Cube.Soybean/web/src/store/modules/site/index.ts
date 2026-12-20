@@ -59,6 +59,9 @@ export const useSiteStore = defineStore(SetupStoreId.Site, () => {
   const site = ref<SiteConfig>({});
 
   let loading: Promise<void> | null = null;
+  /** 当前进行中/已缓存请求对应的租户，切换租户时不能用旧结果回写 */
+  let loadingTenant = '';
+  let loadVersion = 0;
 
   const siteName = computed(() => {
     const full = site.value.name || $t('system.title');
@@ -81,21 +84,31 @@ export const useSiteStore = defineStore(SetupStoreId.Site, () => {
   /** 站点功能开关 */
   const features = computed(() => site.value.features ?? {});
 
-  /** 加载站点配置（仅首次请求，失败静默回退默认品牌） */
-  async function load() {
-    if (loading) return loading;
+  /**
+   * 加载站点配置（同一租户只请求一次，失败静默回退默认品牌）
+   *
+   * @param tenant 登录页选择的租户标识（编号/编码/名称）
+   * @param force 是否跳过缓存强制刷新
+   */
+  async function load(tenant?: string, force = false) {
+    const scope = tenant || '';
+    if (!force && loading && loadingTenant === scope) return loading;
 
-    loading = cubeApi.site
-      .getSite()
+    loadingTenant = scope;
+    const version = ++loadVersion;
+    const request = cubeApi.site
+      .getSite(scope || undefined)
       .then(res => {
+        if (version !== loadVersion) return;
         site.value = normalizeSite(getFieldValue(res, 'data') ?? res.data);
         applyBranding();
       })
       .catch(() => {
-        loading = null;
+        if (version === loadVersion) loading = null;
       });
+    loading = request;
 
-    return loading;
+    return request;
   }
 
   /** 站点品牌写入标题与 favicon，后台修改后无需刷新页面 */
@@ -118,7 +131,9 @@ export const useSiteStore = defineStore(SetupStoreId.Site, () => {
   /** 重新拉取站点配置（后台保存品牌配置后调用，避免整页刷新） */
   async function refresh() {
     loading = null;
+    const version = ++loadVersion;
     const res = await cubeApi.site.getSite().catch(() => null);
+    if (version !== loadVersion) return;
     const data = getFieldValue(res, 'data') ?? res?.data;
     if (data) {
       site.value = normalizeSite(data);

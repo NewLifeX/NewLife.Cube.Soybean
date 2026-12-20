@@ -37,6 +37,9 @@ let timer: ReturnType<typeof setInterval> | undefined;
 const canSms = computed(() => props.config?.login?.sms === true);
 const canMail = computed(() => props.config?.login?.mail === true);
 const needCaptcha = computed(() => Boolean(props.config?.login?.captcha));
+/** 发码可能需要独立开关（防短信轰炸），与登录验证码分开判断 */
+const needSendCaptcha = computed(() => Boolean(props.config?.login?.captcha || props.config?.login?.sendCode));
+const showCaptcha = computed(() => needCaptcha.value || needSendCaptcha.value);
 
 const accountLabel = computed(() =>
   channel.value === 'mobile' ? $t('page.auth.mobilePlaceholder') : $t('page.auth.mailPlaceholder')
@@ -70,7 +73,7 @@ async function sendCode() {
     window.$message?.warning(accountLabel.value);
     return;
   }
-  if (needCaptcha.value && !model.value.captchaCode) {
+  if (needSendCaptcha.value && !model.value.captchaCode) {
     window.$message?.warning($t('page.auth.captchaPlaceholder'));
     return;
   }
@@ -86,7 +89,7 @@ async function sendCode() {
     });
     window.$message?.success($t('page.auth.sendSuccess'));
     startCountdown();
-    if (needCaptcha.value) await refreshCaptcha();
+    if (needSendCaptcha.value) await refreshCaptcha();
   } catch {
     // 请求层已提示
   } finally {
@@ -122,7 +125,7 @@ function switchChannel(value?: string | number | boolean) {
 }
 
 onMounted(() => {
-  if (needCaptcha.value) refreshCaptcha();
+  if (showCaptcha.value) refreshCaptcha();
 });
 
 onBeforeUnmount(() => {
@@ -152,7 +155,7 @@ onBeforeUnmount(() => {
       </div>
     </ElFormItem>
 
-    <ElFormItem v-if="needCaptcha">
+    <ElFormItem v-if="showCaptcha">
       <div class="w-full flex gap-8px">
         <ElInput v-model="model.captchaCode" :placeholder="$t('page.auth.captchaPlaceholder')" />
         <div

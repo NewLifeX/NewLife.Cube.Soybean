@@ -156,8 +156,9 @@ export const useNotifyStore = defineStore(SetupStoreId.Notify, () => {
         return false;
       }
     }
-    recent.value = recent.value.map(item => ({ ...item, read: true }));
-    unread.value = 0;
+    // 团队共享消息不能由「全部已读」一并标记，后端只处理个人消息；重新拉取以服务端为准
+    recent.value = recent.value.map(item => (item.shared ? item : { ...item, read: true }));
+    await refresh();
     return true;
   }
 

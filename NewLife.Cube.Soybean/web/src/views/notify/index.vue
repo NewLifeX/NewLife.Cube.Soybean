@@ -121,7 +121,7 @@
             <div class="notify-item__actions" @click.stop>
               <ElButton v-if="!item.read" link type="primary" @click="markRead(item)">{{ $t('page.notify.markRead') }}</ElButton>
               <ElButton link type="primary" @click="openHandle(item)">{{ $t('page.notify.handle') }}</ElButton>
-              <ElButton link type="danger" @click="remove(item)">{{ $t('page.notify.delete') }}</ElButton>
+              <ElButton v-if="canDeleteNotify(item)" link type="danger" @click="remove(item)">{{ $t('page.notify.delete') }}</ElButton>
             </div>
           </article>
         </div>
@@ -176,7 +176,7 @@
           <ElButton v-if="!detail.read" type="primary" size="small" @click="markRead(detail)">{{ $t('page.notify.markRead') }}</ElButton>
           <ElButton v-if="detail.link" size="small" plain type="primary" @click="router.push(detail.link)">{{ $t('common.view') }}</ElButton>
           <ElButton v-if="canHandle(detail)" size="small" @click="openHandle(detail)">{{ $t('page.notify.handle') }}</ElButton>
-          <ElButton size="small" type="danger" plain @click="remove(detail)">{{ $t('page.notify.delete') }}</ElButton>
+          <ElButton v-if="canDeleteNotify(detail)" size="small" type="danger" plain @click="remove(detail)">{{ $t('page.notify.delete') }}</ElButton>
         </div>
         <div class="notify-detail-ft">
           <ElButton size="small" @click="openPreferences">{{ $t('page.notify.preferences') }}</ElButton>
@@ -257,11 +257,18 @@ import {
   type NotifyItem
 } from '@/shared/notify';
 import { useNotifyStore } from '@/store/modules/notify';
+import { useAuthStore } from '@/store/modules/auth';
 
 defineOptions({ name: 'NotifyCenterPage' });
 
 const router = useRouter();
 const notifyStore = useNotifyStore();
+const authStore = useAuthStore();
+
+/** 团队共享消息普通成员不可删除（后端仍会校验） */
+function canDeleteNotify(item: NotifyItem) {
+  return !item.shared || authStore.cubeInfo.isSystemAdmin === true;
+}
 
 const loading = ref(false);
 const loadError = ref('');
@@ -440,9 +447,10 @@ async function markAllRead() {
     ElMessage.error($t('page.list.toolbarFailed'));
     return;
   }
-  items.value = items.value.map(item => ({ ...item, read: true }));
-  if (detail.value) detail.value = { ...detail.value, read: true };
-  counts.value = Object.fromEntries(Object.keys(counts.value).map(key => [key, 0]));
+  // 共享消息可能仍未读，刷新列表与分类计数，避免本地误标已读/清零
+  await load();
+  await loadCounts();
+  if (detail.value && !detail.value.shared) detail.value = { ...detail.value, read: true };
   ElMessage.success($t('page.notify.markAllRead'));
 }
 
@@ -475,6 +483,7 @@ async function submitHandle() {
 }
 
 async function remove(item: NotifyItem) {
+  if (!canDeleteNotify(item)) return;
   try {
     await ElMessageBox.confirm($t('page.notify.deleteConfirm'), $t('common.warning'), { type: 'warning' });
   } catch {

@@ -5,7 +5,7 @@ import type { LoginConfig, OAuthPendingInfo } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { getFieldValue } from '@/shared/field-lookup';
 import { useAuthStore } from '@/store/modules/auth';
-import { passwordsMatch } from '@/shared/password-policy';
+import { passwordsMatch, validateServerPassword } from '@/shared/password-policy';
 import { $t } from '@/locales';
 
 /** 归一化验证码：服务端可能调整字段大小写 */
@@ -51,6 +51,8 @@ const oauthToken = ref('');
 const submitting = ref(false);
 const sending = ref(false);
 const countdown = ref(0);
+const pendingActivation = ref<{ channels: string[]; targets: string[] } | null>(null);
+const resending = ref(false);
 let timer: ReturnType<typeof setInterval> | undefined;
 
 const ability = computed(() => props.config?.register ?? {});
@@ -102,7 +104,12 @@ function validate(): string {
   }
   if (category.value !== 'password' && !model.value.code.trim()) return $t('page.auth.codePlaceholder');
   if (!model.value.password) return $t('page.auth.passwordPlaceholder');
-  if (model.value.password.length < 6) return $t('page.auth.passwordRule');
+  const passwordError = validateServerPassword(
+    model.value.password,
+    props.config?.security?.passwordComplexity,
+    props.config?.security?.passwordStrength
+  );
+  if (passwordError) return $t('page.auth.passwordRule');
   if (!passwordsMatch(model.value.password, model.value.confirmPassword)) {
     return $t('page.auth.confirmPasswordPlaceholder');
   }
@@ -159,8 +166,19 @@ async function handleSubmit() {
     });
 
     const token = getFieldValue(res, 'data');
-    const accessToken = getFieldValue(token, 'accessToken');
-    const refreshToken = getFieldValue(token, 'refreshToken');
+    const readResult = (name: string) => getFieldValue(token, name) ?? getFieldValue(res, name);
+    const accessToken = readResult('accessToken');
+    const refreshToken = readResult('refreshToken');
+    if (readResult('pendingActivation') === true) {
+      const channels = readResult('channels');
+      const targets = readResult('targets');
+      pendingActivation.value = {
+        channels: Array.isArray(channels) ? channels.map(String) : [],
+        targets: Array.isArray(targets) ? targets.map(String) : []
+      };
+      window.$message?.success($t('page.auth.registerPending'));
+      return;
+    }
     if (accessToken) {
       const ok = await authStore.completeLogin(
         {
@@ -179,6 +197,31 @@ async function handleSubmit() {
     if (needCaptcha.value) await refreshCaptcha();
   } finally {
     submitting.value = false;
+  }
+}
+
+/** 待激活回执上的目标已脱敏；重发时要求用户补全完整邮箱或手机号 */
+async function resendActivation() {
+  try {
+    const { value } = await ElMessageBox.prompt(
+      $t('page.auth.pendingResendPrompt'),
+      $t('page.auth.pendingActivationResend'),
+      {
+        inputPattern: /^([\w.+-]+@[\w-]+(\.[\w-]+)+|1[3-9]\d{9})$/,
+        inputErrorMessage: $t('page.auth.pendingResendInvalid'),
+        confirmButtonText: $t('page.auth.sendCode'),
+        cancelButtonText: $t('common.cancel')
+      }
+    );
+    const account = String(value ?? '').trim();
+    if (!account) return;
+    resending.value = true;
+    await cubeApi.user.sendActivateCode(account.includes('@') ? 'Mail' : 'Sms', account);
+    window.$message?.success($t('page.auth.pendingResendSent'));
+  } catch {
+    // 用户取消或请求层已提示
+  } finally {
+    resending.value = false;
   }
 }
 
@@ -216,6 +259,22 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="register-panel">
+    <div v-if="pendingActivation" class="pending-activation" data-testid="pending-activation">
+      <ElAlert
+        type="success"
+        :closable="false"
+        show-icon
+        :title="$t('page.auth.registerPending')"
+        :description="$t('page.auth.pendingActivationDesc', { targets: pendingActivation.targets.join('、') || '-' })"
+      />
+      <div class="mt-16px flex flex-wrap gap-8px">
+        <ElButton type="primary" :loading="resending" @click="resendActivation">
+          {{ $t('page.auth.pendingActivationResend') }}
+        </ElButton>
+        <ElButton @click="emit('backLogin')">{{ $t('page.auth.backLogin') }}</ElButton>
+      </div>
+    </div>
+    <template v-else>
     <ElRadioGroup v-if="canPassword || canSms || canMail" v-model="category" class="mb-16px w-full">
       <ElRadioButton v-if="canPassword" value="password" class="flex-1">
         {{ $t('page.auth.passwordRegister') }}
@@ -291,5 +350,6 @@ onBeforeUnmount(() => {
         <ElButton link type="primary" @click="emit('backLogin')">{{ $t('page.auth.backLogin') }}</ElButton>
       </div>
     </ElForm>
+    </template>
   </div>
 </template>

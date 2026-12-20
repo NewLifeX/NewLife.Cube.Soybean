@@ -5,6 +5,12 @@ import type { BindsResult, UserBind, UserInfo } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { useAuthStore } from '@/store/modules/auth';
 import { getFieldValue } from '@/shared/field-lookup';
+import {
+  PERSONAL_DATA_URL,
+  isDownloadableBlob,
+  resolveDownloadFilename,
+  saveBlob
+} from '@/shared/profile-export';
 import { resolveImageSrc } from '@/views/dynamic/shared';
 import { $t } from '@/locales';
 
@@ -21,6 +27,7 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const bindsLoading = ref(false);
 const binds = ref<BindsResult>({});
 const unbinding = ref('');
+const exporting = ref(false);
 
 const model = reactive({
   displayName: '',
@@ -224,6 +231,24 @@ async function handleAvatarChange(event: Event) {
   }
 }
 
+/** 导出本人数据：请求走 blob，令牌由 API 客户端统一携带，不写进 URL */
+async function exportPersonalData() {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    const res = await cubeApi.client.get<Blob>(PERSONAL_DATA_URL, { responseType: 'blob' });
+    const blob = isDownloadableBlob(res.data) ? res.data : new Blob([res.data as BlobPart]);
+    if (!isDownloadableBlob(blob)) throw new Error('empty export');
+    const disposition = res.headers?.['content-disposition'];
+    saveBlob(blob, resolveDownloadFilename(typeof disposition === 'string' ? disposition : '', 'personal-data.json'));
+    window.$message?.success($t('page.auth.exportDataSuccess'));
+  } catch {
+    window.$message?.error($t('page.auth.exportDataFailed'));
+  } finally {
+    exporting.value = false;
+  }
+}
+
 onMounted(() => {
   void load();
   void loadBinds();
@@ -248,6 +273,10 @@ onMounted(() => {
             <span v-if="roleText"> · {{ roleText }}</span>
           </p>
         </div>
+        <ElButton :loading="exporting" @click="exportPersonalData">
+          <SvgIcon icon="mdi:download" class="mr-4px text-icon" />
+          {{ $t('page.auth.exportData') }}
+        </ElButton>
         <ElButton @click="router.push('/profile/security')">
           <SvgIcon icon="mdi:shield-account" class="mr-4px text-icon" />
           {{ $t('page.auth.openSecurity') }}

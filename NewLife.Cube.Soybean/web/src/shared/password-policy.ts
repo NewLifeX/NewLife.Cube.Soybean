@@ -85,3 +85,35 @@ export function validatePassword(password: string, policy: PasswordPolicy = {}):
 export function passwordsMatch(password: string, confirm: string): boolean {
   return Boolean(password) && password === confirm;
 }
+
+/**
+ * 按后端下发的复杂度策略校验注册密码。
+ *
+ * - complexity=false：仅要求非空（登录页同样不做复杂度校验）；
+ * - passwordStrength 为合法正则：整条正则匹配；
+ * - 空串 / `*` / 非法正则：回退至少 5 位，避免前端完全不设防。
+ *
+ * @param password 密码原文
+ * @param complexity 是否启用复杂度校验，缺省视为启用
+ * @param strength 后端下发的 passwordStrength 正则
+ * @returns 空串表示通过，否则返回错误码
+ */
+export function validateServerPassword(
+  password: string,
+  complexity: boolean | undefined,
+  strength: string | undefined
+): string {
+  if (!password) return 'required';
+  if (complexity === false) return '';
+
+  const pattern = String(strength ?? '').trim();
+  if (pattern && pattern !== '*') {
+    try {
+      return new RegExp(pattern).test(password) ? '' : 'complexity';
+    } catch {
+      // 后端下发非法正则时走最小长度兜底
+    }
+  }
+
+  return password.length >= 5 ? '' : 'minLength';
+}

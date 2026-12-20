@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { cubeApi } from '@/api/cube';
 import { getFieldValue } from '@/shared/field-lookup';
-import { PASSWORD_STRENGTH_MAX, scorePasswordStrength } from '@/shared/security';
+import { PASSWORD_STRENGTH_MAX, computeSecurityScore, scorePasswordStrength } from '@/shared/security';
 import { useAuthStore } from '@/store/modules/auth';
 import { $t } from '@/locales';
 
@@ -21,6 +21,8 @@ const pwd = reactive({ oldPassword: '', newPassword: '', newPassword2: '' });
 const pwdSaving = ref(false);
 /** 密码强度仅作即时的展示提示，不改变既有提交校验 */
 const pwdStrength = computed(() => scorePasswordStrength(pwd.newPassword));
+/** 是否需要旧密码（SSO 登录可免旧密码） */
+const requireOldPass = ref(true);
 
 const mfaEnabled = ref(false);
 const mfaAvailable = ref(false);
@@ -34,6 +36,17 @@ const disableCode = ref('');
 const closeVisible = ref(false);
 const closeBusy = ref(false);
 
+/** 安全评分只取自真实账号状态与 MFA 状态，不虚构设备或历史事件 */
+const securityScore = computed(() =>
+  computeSecurityScore({
+    enable: authStore.cubeInfo.enable,
+    mailVerified: authStore.cubeInfo.mailVerified,
+    mobileVerified: authStore.cubeInfo.mobileVerified,
+    mfaEnabled: mfaEnabled.value,
+    mfaAvailable: mfaAvailable.value
+  })
+);
+
 const mail = () => String(authStore.cubeInfo.mail ?? '');
 const mobile = () => String(authStore.cubeInfo.mobile ?? '');
 
@@ -44,6 +57,17 @@ async function loadMfaStatus() {
     mfaAvailable.value = Boolean(getFieldValue(data, 'available'));
   } catch {
     mfaAvailable.value = false;
+  }
+}
+
+async function loadPasswordPolicy() {
+  try {
+    const data = getFieldValue(await cubeApi.user.changePasswordPolicy(), 'data');
+    const value = getFieldValue(data, 'requireOldPass');
+    if (typeof value === 'boolean') requireOldPass.value = value;
+  } catch {
+    // 策略接口不可用时保守要求旧密码，后端仍会做最终校验
+    requireOldPass.value = true;
   }
 }
 
@@ -98,6 +122,10 @@ async function verifyContact() {
 }
 
 async function changePassword() {
+  if (requireOldPass.value && !pwd.oldPassword) {
+    window.$message?.warning($t('page.auth.oldPasswordPlaceholder'));
+    return;
+  }
   if (!pwd.newPassword || pwd.newPassword.length < 8) {
     window.$message?.warning($t('page.auth.passwordRule'));
     return;
@@ -110,7 +138,7 @@ async function changePassword() {
   pwdSaving.value = true;
   try {
     await cubeApi.user.changePassword({
-      oldPassword: pwd.oldPassword,
+      oldPassword: requireOldPass.value ? pwd.oldPassword : undefined,
       newPassword: pwd.newPassword,
       newPassword2: pwd.newPassword2
     });
@@ -188,11 +216,27 @@ async function closeAccount() {
   }
 }
 
-onMounted(loadMfaStatus);
+onMounted(() => {
+  loadMfaStatus();
+  loadPasswordPolicy();
+});
 </script>
 
 <template>
   <div class="security-page">
+    <ElCard shadow="never">
+      <template #header>{{ $t('page.auth.securityScore') }}</template>
+      <div class="security-score">
+        <div class="security-score__value">{{ securityScore }}<span>/ 100</span></div>
+        <div class="security-score__main">
+          <ElProgress :percentage="securityScore" :stroke-width="10" :show-text="false" />
+          <div class="pt-6px text-12px text-[var(--el-text-color-secondary)]">
+            {{ $t('page.auth.securityScoreHint') }}
+          </div>
+        </div>
+      </div>
+    </ElCard>
+
     <ElCard shadow="never">
       <template #header>{{ $t('page.auth.contactVerify') }}</template>
       <ElDescriptions :column="1" border>
@@ -237,9 +281,17 @@ onMounted(loadMfaStatus);
     <ElCard shadow="never">
       <template #header>{{ $t('page.auth.changePassword') }}</template>
       <ElForm label-position="top" class="max-w-520px">
-        <ElFormItem :label="$t('page.auth.oldPassword')">
+        <ElFormItem v-if="requireOldPass" :label="$t('page.auth.oldPassword')" required>
           <ElInput v-model="pwd.oldPassword" type="password" show-password autocomplete="current-password" :placeholder="$t('page.auth.oldPasswordPlaceholder')" />
         </ElFormItem>
+        <ElAlert
+          v-else
+          type="info"
+          :closable="false"
+          show-icon
+          :title="$t('page.auth.oldPasswordNotRequired')"
+          class="mb-12px"
+        />
         <ElFormItem :label="$t('page.auth.newPassword')" required>
           <ElInput v-model="pwd.newPassword" type="password" show-password autocomplete="new-password" :placeholder="$t('page.auth.newPasswordPlaceholder')" />
           <div class="pt-4px text-12px text-[var(--el-text-color-secondary)]">{{ $t('page.auth.passwordRule') }}</div>
@@ -356,6 +408,32 @@ onMounted(loadMfaStatus);
 
 .security-page :deep(.el-card) {
   border-radius: 8px;
+}
+
+.security-score {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.security-score__value {
+  flex: none;
+  min-width: 86px;
+  color: var(--el-color-primary);
+  font-size: 32px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.security-score__value span {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.security-score__main {
+  flex: 1;
+  min-width: 0;
 }
 
 .mfa-qr {

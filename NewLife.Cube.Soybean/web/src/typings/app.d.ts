@@ -603,6 +603,11 @@ declare namespace App {
           refreshCaptcha: string;
           registerSuccess: string;
           registerPending: string;
+          pendingActivationDesc: string;
+          pendingActivationResend: string;
+          pendingResendPrompt: string;
+          pendingResendInvalid: string;
+          pendingResendSent: string;
           forgotTitle: string;
           forgotSubtitle: string;
           channel: string;
@@ -639,6 +644,12 @@ declare namespace App {
           changePassword: string;
           oldPassword: string;
           oldPasswordPlaceholder: string;
+          oldPasswordNotRequired: string;
+          securityScore: string;
+          securityScoreHint: string;
+          forbiddenTenantHint: string;
+          requiredPermission: string;
+          switchTenant: string;
           newPasswordPlaceholder: string;
           confirmNewPasswordPlaceholder: string;
           passwordChanged: string;
@@ -683,6 +694,9 @@ declare namespace App {
           registerTime: string;
           openProfile: string;
           openSecurity: string;
+          exportData: string;
+          exportDataSuccess: string;
+          exportDataFailed: string;
           thirdParty: string;
           thirdPartyHint: string;
           bind: string;
@@ -999,6 +1013,8 @@ declare namespace App {
           welcome: string;
           welcomeSub: string;
           signingIn: string;
+          tenantSwitchLabel: string;
+          configLoadFailed: string;
           brand: string;
           brandSub: string;
           heroTitle: string;

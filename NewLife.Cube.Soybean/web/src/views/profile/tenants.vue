@@ -154,7 +154,7 @@ onMounted(load);
       </ElTable>
       <ElEmpty v-else :description="$t('page.tenants.empty')" :image-size="80" />
 
-      <div v-if="data?.isSystemAdmin && data?.currentTenantId !== 0" class="tenants-console">
+      <div v-if="data?.currentTenantId !== 0" class="tenants-console">
         <ElButton type="primary" plain :loading="switching" @click="switchTenant(0)">
           {{ $t('page.tenants.systemConsole') }}
         </ElButton>

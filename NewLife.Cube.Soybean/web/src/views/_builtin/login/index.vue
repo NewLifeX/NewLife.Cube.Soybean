@@ -31,8 +31,30 @@ const siteStore = useSiteStore();
 
 const config = ref<LoginConfig | null>(null);
 const configLoading = ref(false);
+const configError = ref('');
 
 const tenant = computed(() => (route.query.tenant as string) || undefined);
+
+/** 可切换的租户列表（仅 loginTenantSwitch=true 时后端下发） */
+const tenantOptions = computed(() => (Array.isArray(config.value?.tenants) ? config.value.tenants : []));
+
+/** 是否展示登录页租户提示条 */
+const showTenantBanner = computed(() => config.value?.loginShowTenant === true && Boolean(config.value.tenantName));
+
+/** 是否展示登录页租户下拉 */
+const showTenantSwitch = computed(
+  () => config.value?.loginTenantSwitch === true && tenantOptions.value.length > 0
+);
+
+/** 当前租户对应的下拉选中项：以后端回传的编码为准，查不到时按租户参数反查 */
+const currentTenantId = computed<number | null>(() => {
+  const cfg = config.value;
+  if (!cfg) return null;
+  const key = cfg.code || tenant.value || '';
+  if (!key) return null;
+  const hit = tenantOptions.value.find(item => item.code === key || String(item.id) === key || item.name === key);
+  return hit ? hit.id : null;
+});
 
 // 已开启「登录页显示租户」且解析到租户时提示，避免用户进到默认租户而毫不知情
 const tenantTip = computed(() => {
@@ -65,19 +87,33 @@ function toLoginConfig(raw: unknown): LoginConfig | null {
   const loginRaw = getFieldValue(raw, 'login');
   const registerRaw = getFieldValue(raw, 'register');
   const oauthRaw = getFieldValue(raw, 'oauth');
+  const securityRaw = getFieldValue(raw, 'security');
+  const tenantsRaw = getFieldValue(raw, 'tenants');
   const code = getFieldValue(raw, 'code');
 
   return {
     ...(raw as LoginConfig),
     enableTenant: Boolean(getFieldValue(raw, 'enableTenant')),
     code: typeof code === 'string' ? code : undefined,
+    loginShowTenant: getFieldValue(raw, 'loginShowTenant') === true,
+    loginTenantSwitch: getFieldValue(raw, 'loginTenantSwitch') === true,
+    tenants: Array.isArray(tenantsRaw)
+      ? tenantsRaw
+          .map(item => ({
+            id: Number(getFieldValue(item, 'id')),
+            code: (getFieldValue(item, 'code') as string | null | undefined) ?? null,
+            name: (getFieldValue(item, 'name') as string | null | undefined) ?? null
+          }))
+          .filter(item => Number.isInteger(item.id) && item.id > 0)
+      : [],
     login:
       loginRaw && typeof loginRaw === 'object'
         ? {
             password: getFieldValue(loginRaw, 'password') as boolean | undefined,
             sms: getFieldValue(loginRaw, 'sms') as boolean | undefined,
             mail: getFieldValue(loginRaw, 'mail') as boolean | undefined,
-            captcha: getFieldValue(loginRaw, 'captcha') as boolean | undefined
+            captcha: getFieldValue(loginRaw, 'captcha') as boolean | undefined,
+            sendCode: getFieldValue(loginRaw, 'sendCode') as boolean | undefined
           }
         : undefined,
     register:
@@ -90,6 +126,18 @@ function toLoginConfig(raw: unknown): LoginConfig | null {
             captcha: getFieldValue(registerRaw, 'captcha') as boolean | undefined,
             requireMailVerify: getFieldValue(registerRaw, 'requireMailVerify') as boolean | undefined,
             requireMobileVerify: getFieldValue(registerRaw, 'requireMobileVerify') as boolean | undefined
+          }
+        : undefined,
+    security:
+      securityRaw && typeof securityRaw === 'object'
+        ? {
+            challengeRequired: getFieldValue(securityRaw, 'challengeRequired') === true,
+            mfaAvailable: getFieldValue(securityRaw, 'mfaAvailable') === true,
+            passwordComplexity: getFieldValue(securityRaw, 'passwordComplexity') === true,
+            passwordStrength:
+              typeof getFieldValue(securityRaw, 'passwordStrength') === 'string'
+                ? String(getFieldValue(securityRaw, 'passwordStrength'))
+                : undefined
           }
         : undefined,
     oauth: Array.isArray(oauthRaw)
@@ -108,14 +156,34 @@ function toLoginConfig(raw: unknown): LoginConfig | null {
 
 async function loadConfig() {
   configLoading.value = true;
+  configError.value = '';
   try {
-    config.value = toLoginConfig(getFieldValue(await cubeApi.user.getLoginConfig(tenant.value), 'data'));
-  } catch {
-    // 登录能力接口不可用时按“全部开放”降级，实际登录仍由后端校验
-    config.value = { login: { password: true, sms: false, mail: false } };
+    const data = getFieldValue(await cubeApi.user.getLoginConfig(tenant.value), 'data');
+    const next = toLoginConfig(data);
+    if (!next) throw new Error($t('page.login.configLoadFailed'));
+    config.value = next;
+  } catch (error) {
+    // 非法租户或接口失败时明确提示，不再静默落到默认租户
+    const detail = error instanceof Error && error.message ? `：${error.message}` : '';
+    configError.value = `${$t('page.login.configLoadFailed')}${detail}`;
   } finally {
     configLoading.value = false;
   }
+}
+
+/** 在登录页切换租户：更新 URL 参数后重拉登录配置与站点品牌/语言 */
+async function handleTenantSwitch(value: number | string | null | undefined) {
+  const id = Number(value);
+  if (!Number.isInteger(id) || id <= 0) return;
+  const target = tenantOptions.value.find(item => item.id === id);
+  if (!target) return;
+  const key = target.code || String(target.id);
+  if (tenant.value === key) {
+    await siteStore.load(key, true);
+    await loadConfig();
+    return;
+  }
+  await router.replace({ query: { ...route.query, tenant: key } });
 }
 
 function handleTabChange(name: string | number) {
@@ -128,12 +196,15 @@ function toModule(name: string) {
 }
 
 onMounted(() => {
-  siteStore.load();
+  siteStore.load(tenant.value, true);
   loadConfig();
 });
 
-// 切换租户参数时重新加载登录能力
-watch(tenant, loadConfig);
+// 切换租户参数时重新加载登录能力与租户品牌/语言
+watch(tenant, () => {
+  siteStore.load(tenant.value, true);
+  loadConfig();
+});
 
 /** 后台配置的 Logo 加载失败时退回内置默认 Logo */
 const logoBroken = ref(false);
@@ -242,8 +313,30 @@ const backgroundStyle = computed(() => {
             {{ $t('page.login.welcomeSub') }}
           </p>
           <p v-if="siteStore.loginTip" class="pt-8px text-14px text-#888">{{ siteStore.loginTip }}</p>
-          <!-- 多租户：明确告知正在登录哪个租户（后端已用 EnableTenant && LoginShowTenant 合成该开关） -->
-          <p v-if="tenantTip" class="pt-8px text-13px text-primary" data-testid="login-tenant-tip">{{ tenantTip }}</p>
+          <!-- 多租户：明确告知正在登录哪个租户，并可在登录前切换 -->
+          <div v-if="showTenantBanner" class="tenant-context" data-testid="login-tenant-context">
+            <span class="tenant-context-text" data-testid="login-tenant-tip">{{ tenantTip }}</span>
+            <ElSelect
+              v-if="showTenantSwitch"
+              :model-value="currentTenantId ?? undefined"
+              class="tenant-context-switch"
+              size="small"
+              data-testid="login-tenant-switch"
+              :aria-label="$t('page.login.tenantSwitchLabel')"
+              @update:model-value="handleTenantSwitch"
+            >
+              <ElOption
+                v-for="item in tenantOptions"
+                :key="item.id"
+                :label="item.name || item.code || String(item.id)"
+                :value="item.id"
+              />
+            </ElSelect>
+          </div>
+
+          <ElAlert v-if="configError" :title="configError" type="error" show-icon :closable="false" class="mt-12px">
+            <ElButton link type="primary" @click="loadConfig">{{ $t('page.list.retry') }}</ElButton>
+          </ElAlert>
 
           <ElTabs
             v-if="showTabs && tabs.length > 1"
@@ -254,7 +347,7 @@ const backgroundStyle = computed(() => {
             <ElTabPane v-for="tab in tabs" :key="tab.name" :label="tab.label" :name="tab.name" />
           </ElTabs>
 
-          <div v-loading="configLoading" class="pt-12px">
+          <div v-if="config && !configError" v-loading="configLoading" class="pt-12px">
             <PwdLogin
               v-if="activeModule === 'pwd-login' && config"
               :config="config"
@@ -316,6 +409,39 @@ const backgroundStyle = computed(() => {
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 16px 48px rgba(31, 35, 41, 0.08);
+}
+
+.tenant-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--el-color-primary-light-8);
+  border-radius: 8px;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.tenant-context-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tenant-context-switch {
+  width: 180px;
+  max-width: 100%;
+}
+
+@media (max-width: 480px) {
+  .tenant-context-switch {
+    width: 100%;
+  }
 }
 
 .login-hero {
