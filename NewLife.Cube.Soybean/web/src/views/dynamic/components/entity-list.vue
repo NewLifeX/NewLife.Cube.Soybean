@@ -24,6 +24,7 @@ import { estimateColumnWidth, rangeColumnClasses, resolveDeclaredColumnWidth } f
 import { auditColumnClasses, isAuditLogPage, resolvePurposeColumnRange } from '@/shared/audit-layout';
 import { hasChartData } from '@/shared/chart-map';
 import { getCellRenderer, getToolbarRenderer } from '@/shared/renderers';
+import { buildRolePermissionSavePayload } from '@/shared/role-permission';
 import { resolvePageUrl } from '@/shared/query';
 import { resolveIconName } from '@/utils/icon';
 import { $t } from '@/locales';
@@ -713,6 +714,9 @@ async function handleFormSubmit(data: Record<string, unknown>) {
       page.setPagination(1);
     } else {
       await page.update(data);
+      // 租户上下文下普通 Update 会还原 Permission，必须再走专用接口合并保存受限权限位
+      const rolePermission = buildRolePermissionSavePayload(props.type, data);
+      if (rolePermission) await cubeApi.page.postAction(props.type, 'SavePermission', rolePermission);
       ElMessage.success($t('common.modifySuccess'));
     }
     formFieldErrors.value = [];

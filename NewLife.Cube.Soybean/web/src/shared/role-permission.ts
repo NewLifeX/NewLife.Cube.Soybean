@@ -323,3 +323,44 @@ export function collectOwnedFlags(rows: RolePermissionRow[]): Map<number, number
   }
   return result;
 }
+
+/* ---------------- 角色权限专用保存接口 ---------------- */
+
+/** 角色权限专用保存请求体（POST Admin/Role/SavePermission） */
+export interface RolePermissionSavePayload {
+  /** 角色主键 */
+  roleId: number;
+  /** 权限串 menuId#flags,... */
+  permission: string;
+}
+
+/**
+ * 判断本次角色编辑是否还需要调用权限专用保存接口。
+ *
+ * 普通 `Role/Update` 在租户上下文中会先还原权限字段（只允许改名称/备注/启用），
+ * 必须再调用 `SavePermission` 才会按受限权限位合并保存。非角色实体、没有权限字符串、
+ * 或拿不到合法角色编号时返回 null。
+ *
+ * @param apiType 实体接口前缀（如 /Admin/Role）
+ * @param data 表单提交数据
+ * @returns 专用保存请求体；不需要调用时返回 null
+ */
+export function buildRolePermissionSavePayload(
+  apiType: string | null | undefined,
+  data: Record<string, unknown> | null | undefined
+): RolePermissionSavePayload | null {
+  const path = String(apiType ?? '')
+    .replace(/^\/+|\/+$/g, '')
+    .trim();
+  if (!/(^|\/)Role$/i.test(path) || !data) return null;
+
+  const permission = getFieldValue(data, 'Permission');
+  if (typeof permission !== 'string') return null;
+
+  const rawId =
+    getFieldValue(data, 'Id') ?? getFieldValue(data, 'id') ?? getFieldValue(data, 'RoleId') ?? getFieldValue(data, 'roleId');
+  const roleId = Number(rawId);
+  if (!Number.isInteger(roleId) || roleId <= 0) return null;
+
+  return { roleId, permission };
+}
