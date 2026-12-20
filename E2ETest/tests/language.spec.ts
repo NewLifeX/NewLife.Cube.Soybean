@@ -17,15 +17,16 @@ test.describe('多语言即时切换', () => {
 
     await switchLanguage(page, 'English');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
-    await expect(page.getByText('System', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('系统管理')).toHaveCount(0);
+    // 菜单分组名是管理员可编辑的后端库值，缺词条时会原样返回；这里断言稳定翻译的叶子菜单
+    await expect(page.getByRole('menuitem', { name: 'User', exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: '用户', exact: true })).toHaveCount(0);
     await expect(page.locator('.el-table__header').getByText('Gender', { exact: true })).toBeVisible();
     await expect(page.locator('.el-table__header').getByText('性别')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
 
     await switchLanguage(page, '简体中文');
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
-    await expect(page.getByText('系统管理').first()).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: '用户', exact: true }).first()).toBeVisible();
     await expect(page.locator('.el-table__header').getByText('性别', { exact: true })).toBeVisible();
   });
 });
