@@ -23,6 +23,8 @@ export interface MenuSearchNode {
   visible?: boolean;
   /** 菜单描述（/Cube/MenuTree 的 remark），列表页头右侧展示 */
   remark?: string;
+  /** 是否参与菜单搜索（后端可把业务专用页设为 false） */
+  searchable?: boolean;
   /** 子菜单 */
   children?: MenuSearchNode[];
 }
@@ -244,6 +246,8 @@ export function searchMenus(menus: MenuSearchNode[], keyword: string, limit = 20
   const hits: MenuSearchItem[] = [];
 
   for (const item of items) {
+    // 只在搜索时排除业务专用页；页头/面包屑仍可按路径解析到它的标题与描述
+    if (getFieldValue(item.node, 'searchable') === false) continue;
     let total = 0;
     let matched = true;
     for (const word of words) {
@@ -258,4 +262,52 @@ export function searchMenus(menus: MenuSearchNode[], keyword: string, limit = 20
   }
 
   return hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).slice(0, Math.max(limit, 1));
+}
+
+/** 命中高亮片段 */
+export interface MenuHighlightPart {
+  text: string;
+  match: boolean;
+}
+
+/**
+ * 按关键字（不区分大小写）拆分文本用于高亮，返回纯文本片段而非 HTML。
+ *
+ * @param text 原始文本
+ * @param keyword 搜索词
+ * @returns 高亮片段数组
+ */
+export function highlightMenuText(text: string, keyword: string): MenuHighlightPart[] {
+  const source = String(text ?? '');
+  const keywordText = String(keyword ?? '').trim();
+  if (!source || !keywordText) return [{ text: source, match: false }];
+
+  const lowerSource = source.toLowerCase();
+  const lowerKeyword = keywordText.toLowerCase();
+  const parts: MenuHighlightPart[] = [];
+  let start = 0;
+  while (start < source.length) {
+    const index = lowerSource.indexOf(lowerKeyword, start);
+    if (index < 0) break;
+    if (index > start) parts.push({ text: source.slice(start, index), match: false });
+    parts.push({ text: source.slice(index, index + keywordText.length), match: true });
+    start = index + keywordText.length;
+  }
+  if (start < source.length) parts.push({ text: source.slice(start), match: false });
+  return parts.length ? parts : [{ text: source, match: false }];
+}
+
+/**
+ * 记录最近使用的菜单路径：去重、最近优先、最多保留 limit 条。
+ *
+ * @param paths 已有路径
+ * @param path 新打开路径
+ * @param limit 保留条数
+ * @returns 新数组
+ */
+export function addRecentMenuPath(paths: readonly string[] | null | undefined, path: string, limit = 6): string[] {
+  const target = String(path ?? '').trim();
+  if (!target) return [...(paths ?? [])].slice(0, Math.max(limit, 1));
+  const unique = [...new Set((paths ?? []).filter(item => item !== target))];
+  return [target, ...unique].slice(0, Math.max(limit, 1));
 }

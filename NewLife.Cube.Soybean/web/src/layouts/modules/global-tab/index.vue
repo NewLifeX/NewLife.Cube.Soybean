@@ -69,11 +69,20 @@ function scrollByClientX(clientX: number) {
 
 function getContextMenuDisabledKeys(tabId: string) {
   const disabledKeys: App.Global.DropdownKey[] = [];
+  const index = tabStore.tabs.findIndex(tab => tab.id === tabId);
+  const closable = (tab: App.Global.Tab) => !tabStore.isTabRetain(tab.id);
+  const before = index > 0 ? tabStore.tabs.slice(0, index).filter(closable) : [];
+  const after = index >= 0 ? tabStore.tabs.slice(index + 1).filter(closable) : [];
+  const others = tabStore.tabs.filter(tab => tab.id !== tabId && closable(tab));
 
   if (tabStore.isTabRetain(tabId)) {
     const homeDisable: App.Global.DropdownKey[] = ['closeCurrent', 'closeLeft'];
     disabledKeys.push(...homeDisable);
   }
+  if (!before.length && !disabledKeys.includes('closeLeft')) disabledKeys.push('closeLeft');
+  if (!after.length) disabledKeys.push('closeRight');
+  if (!others.length) disabledKeys.push('closeOther');
+  if (!tabStore.tabs.some(closable)) disabledKeys.push('closeAll');
 
   return disabledKeys;
 }
@@ -112,11 +121,7 @@ function handleDropdownVisible(visible: boolean | undefined) {
   }
 }
 
-async function handleContextMenu(e: MouseEvent, tabId: string) {
-  e.preventDefault();
-
-  const { clientX, clientY } = e;
-
+function openContextMenuAt(clientX: number, clientY: number, tabId: string) {
   isClickContextMenu = true;
 
   const DURATION = dropdown.value.visible ? 150 : 0;
@@ -132,6 +137,18 @@ async function handleContextMenu(e: MouseEvent, tabId: string) {
     });
     isClickContextMenu = false;
   }, DURATION);
+}
+
+function handleContextMenu(e: MouseEvent, tabId: string) {
+  e.preventDefault();
+  openContextMenuAt(e.clientX, e.clientY, tabId);
+}
+
+function handleTabKeydown(e: KeyboardEvent, tabId: string) {
+  if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+  e.preventDefault();
+  const rect = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+  openContextMenuAt((rect?.left ?? 0) + 24, rect?.bottom ?? 0, tabId);
 }
 
 function init() {
@@ -178,9 +195,11 @@ init();
             :active="tab.id === tabStore.activeTabId"
             :active-color="themeStore.themeColor"
             :closable="!tabStore.isTabRetain(tab.id)"
+            tabindex="0"
             @click="tabStore.switchRouteByTab(tab)"
             @close="handleCloseTab(tab)"
             @contextmenu="handleContextMenu($event, tab.id)"
+            @keydown="handleTabKeydown($event, tab.id)"
           >
             <template #prefix>
               <SvgIcon :icon="tab.icon" :local-icon="tab.localIcon" class="inline-block align-text-bottom text-16px" />

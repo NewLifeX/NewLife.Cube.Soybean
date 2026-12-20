@@ -191,6 +191,7 @@ function toLeafRoute(menu: MenuItem, path: string, order: number, singleLevel: b
       hideInMenu: !isMenuVisible(menu),
       newWindow: getFieldValue(menu, 'newWindow') === true,
       href: isExternalUrl(url) ? url : undefined,
+      searchable: getFieldValue(menu, 'searchable') === false ? false : undefined,
       cubePath: path
     } as ElegantConstRoute['meta']
   };

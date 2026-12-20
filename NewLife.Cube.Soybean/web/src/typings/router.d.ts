@@ -50,6 +50,8 @@ declare module 'vue-router' {
     href?: string | null;
     /** Whether to hide the route in the menu */
     hideInMenu?: boolean | undefined;
+    /** Whether this route participates in menu search */
+    searchable?: boolean | undefined;
     /**
      * The menu key will be activated when entering the route
      *

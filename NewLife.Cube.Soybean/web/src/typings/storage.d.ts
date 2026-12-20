@@ -46,5 +46,7 @@ declare namespace StorageType {
     cubeDensity: string;
     /** Preferred entity form container: drawer or modal */
     formSurface: string;
+    /** Recently opened menu paths, most recent first */
+    menuSearchRecent: string[];
   }
 }

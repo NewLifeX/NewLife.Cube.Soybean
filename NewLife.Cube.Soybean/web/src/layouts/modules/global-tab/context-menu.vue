@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import type { VNode } from 'vue';
 import type { DropdownInstance } from 'element-plus';
 import { useTabStore } from '@/store/modules/tab';
+import { useAppStore } from '@/store/modules/app';
 import { useSvgIcon } from '@/hooks/common/icon';
 import { $t } from '@/locales';
 
@@ -24,6 +25,8 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const { removeTab, clearTabs, clearLeftTabs, clearRightTabs } = useTabStore();
+const tabStore = useTabStore();
+const appStore = useAppStore();
 const { SvgIconVNode } = useSvgIcon();
 
 type DropdownOption = {
@@ -35,6 +38,11 @@ type DropdownOption = {
 
 const options = computed(() => {
   const opts: DropdownOption[] = [
+    {
+      key: 'refreshCurrent',
+      label: $t('dropdown.refreshCurrent'),
+      icon: SvgIconVNode({ icon: 'ant-design:reload-outlined', fontSize: 18 })
+    },
     {
       key: 'closeCurrent',
       label: $t('dropdown.closeCurrent'),
@@ -94,6 +102,11 @@ function hideDropdown() {
 }
 
 const dropdownAction: Record<App.Global.DropdownKey, () => void> = {
+  refreshCurrent() {
+    const tab = tabStore.tabs.find(item => item.id === props.tabId);
+    if (!tab) return;
+    void tabStore.switchRouteByTab(tab).then(() => appStore.reloadPage(300));
+  },
   closeCurrent() {
     removeTab(props.tabId);
   },

@@ -50,8 +50,8 @@ function viewAll() {
 }
 
 onMounted(() => {
-  // 铃铛首次渲染即拉取未读数；SSE 在打开面板时建立
-  void notifyStore.refresh();
+  // 铃铛首次渲染即加载未读数并建立实时流，不必等用户打开浮层
+  void notifyStore.ensureStarted();
 });
 </script>
 
@@ -90,13 +90,16 @@ onMounted(() => {
 
       <div v-loading="loading" class="notice-panel__body">
         <ElEmpty v-if="!items.length" :description="$t('page.shell.noticeEmpty')" :image-size="60" />
-        <div
+        <button
           v-for="item in items"
           :key="item.id"
+          type="button"
           class="notice-item"
           :class="{ 'notice-item--read': item.read }"
+          :aria-label="`${item.read ? $t('page.notify.read') : $t('page.notify.unread')}：${item.title}`"
           @click="openItem(item)"
         >
+          <span v-if="!item.read" class="notice-item__unread-dot" aria-hidden="true" />
           <div class="notice-item__head">
             <span class="notice-item__title">{{ item.title }}</span>
             <ElTag v-if="item.category" size="small" effect="plain">{{ categoryText(item) }}</ElTag>
@@ -106,7 +109,7 @@ onMounted(() => {
             <span v-if="item.createTime">{{ item.createTime }}</span>
             <span v-if="item.handled">{{ $t('page.notify.handled') }}</span>
           </div>
-        </div>
+        </button>
       </div>
 
       <div class="notice-panel__footer">
@@ -136,8 +139,16 @@ onMounted(() => {
 }
 
 .notice-item {
-  padding: 8px 4px;
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 8px 4px 8px 14px;
+  border: 0;
   border-bottom: 1px solid var(--el-border-color-lighter);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
@@ -149,8 +160,28 @@ onMounted(() => {
   background: var(--el-fill-color-light);
 }
 
+.notice-item:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+
 .notice-item--read {
-  opacity: 0.62;
+  color: var(--el-text-color-secondary);
+}
+
+.notice-item--read .notice-item__title {
+  color: var(--el-text-color-secondary);
+  font-weight: 400;
+}
+
+.notice-item__unread-dot {
+  position: absolute;
+  top: 14px;
+  left: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--el-color-primary);
 }
 
 .notice-item__head {

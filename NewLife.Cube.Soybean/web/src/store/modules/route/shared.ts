@@ -146,7 +146,8 @@ function getGlobalMenuByBaseRoute(route: RouteLocationNormalizedLoaded | Elegant
     icon: SvgIconVNode({ icon, localIcon, fontSize: iconFontSize || 20 }),
     iconName: icon,
     href: typeof href === 'string' ? href : undefined,
-    newWindow: meta.newWindow === true
+    newWindow: meta.newWindow === true,
+    searchable: meta.searchable !== false
   };
 
   return menu;

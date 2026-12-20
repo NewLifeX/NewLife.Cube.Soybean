@@ -1,5 +1,5 @@
 import { computed, effectScope, nextTick, onScopeDispose, ref, watch } from 'vue';
-import { breakpointsTailwind, useBreakpoints, useEventListener, useTitle } from '@vueuse/core';
+import { useEventListener, useMediaQuery, useTitle } from '@vueuse/core';
 import { defineStore } from 'pinia';
 import { useBoolean } from '@sa/hooks';
 import { router } from '@/router';
@@ -19,7 +19,6 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
   const tabStore = useTabStore();
   const siteStore = useSiteStore();
   const scope = effectScope();
-  const breakpoints = useBreakpoints(breakpointsTailwind);
   const { bool: themeDrawerVisible, setTrue: openThemeDrawer, setFalse: closeThemeDrawer } = useBoolean();
   const { bool: reloadFlag, setBool: setReloadFlag } = useBoolean(true);
   const { bool: fullContent, toggle: toggleFullContent } = useBoolean();
@@ -31,8 +30,8 @@ export const useAppStore = defineStore(SetupStoreId.App, () => {
     toggle: toggleMixSiderFixed
   } = useBoolean(localStg.get('mixSiderFixed') === 'Y');
 
-  /** Is mobile layout */
-  const isMobile = breakpoints.smaller('sm');
+  /** Is mobile layout：≤992px 使用抽屉侧栏（含平板），1032px 起保持常驻侧栏 */
+  const isMobile = useMediaQuery('(max-width: 991px)');
 
   /**
    * Reload page

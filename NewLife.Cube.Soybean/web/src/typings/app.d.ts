@@ -216,6 +216,8 @@ declare namespace App {
       href?: string;
       /** 是否新窗口打开 */
       newWindow?: boolean;
+      /** 是否参与菜单搜索（后端 menu.searchable=false 时不可搜） */
+      searchable?: boolean;
     };
 
     type Breadcrumb = Omit<Menu, 'children'> & {
@@ -272,7 +274,7 @@ declare namespace App {
     type FormRule = import('element-plus').FormItemRule;
 
     /** The global dropdown key */
-    type DropdownKey = 'closeCurrent' | 'closeOther' | 'closeLeft' | 'closeRight' | 'closeAll';
+    type DropdownKey = 'refreshCurrent' | 'closeCurrent' | 'closeOther' | 'closeLeft' | 'closeRight' | 'closeAll';
   }
 
   /**

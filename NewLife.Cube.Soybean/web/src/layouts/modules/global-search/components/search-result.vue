@@ -1,14 +1,16 @@
 <script lang="ts" setup>
 import { useThemeStore } from '@/store/modules/theme';
+import { highlightMenuText } from '@/shared/menu-search';
 import { $t } from '@/locales';
 
 defineOptions({ name: 'SearchResult' });
 
 interface Props {
   options: App.Global.Menu[];
+  keyword?: string;
 }
 
-defineProps<Props>();
+withDefaults(defineProps<Props>(), { keyword: '' });
 
 interface Emits {
   (e: 'enter'): void;
@@ -44,7 +46,13 @@ function handleTo() {
         >
           <component :is="item.icon" />
           <span class="ml-5px flex-1">
-            {{ (item.i18nKey && $t(item.i18nKey)) || item.label }}
+            <template
+              v-for="(part, index) in highlightMenuText((item.i18nKey && $t(item.i18nKey)) || item.label, keyword)"
+              :key="index"
+            >
+              <mark v-if="part.match" class="menu-search-mark">{{ part.text }}</mark>
+              <template v-else>{{ part.text }}</template>
+            </template>
           </span>
           <icon-ant-design-enter-outlined class="icon mr-3px p-2px text-20px" />
         </div>
@@ -53,4 +61,11 @@ function handleTo() {
   </ElScrollbar>
 </template>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.menu-search-mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: var(--el-color-warning-light-7);
+  color: inherit;
+}
+</style>

@@ -1324,6 +1324,7 @@ const local: App.I18n.Schema = {
     }
   },
   dropdown: {
+    refreshCurrent: '刷新',
     closeCurrent: '关闭',
     closeOther: '关闭其它',
     closeLeft: '关闭左侧',

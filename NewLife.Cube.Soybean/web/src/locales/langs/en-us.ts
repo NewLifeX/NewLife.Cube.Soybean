@@ -1325,6 +1325,7 @@ const local: App.I18n.Schema = {
     }
   },
   dropdown: {
+    refreshCurrent: 'Refresh',
     closeCurrent: 'Close Current',
     closeOther: 'Close Other',
     closeLeft: 'Close Left',
