@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { FieldMapping, PageMeta } from '@newlifex/cube';
+import type { FormInstance, FormRules } from 'element-plus';
 import { resolveWidgets } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { useSiteStore } from '@/store/modules/site';
@@ -37,6 +38,37 @@ const error = ref(false);
 // 控件类型由字段元数据决定（文本/数字/布尔/数组），统一用宽松类型承载
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const model = ref<Record<string, any>>({});
+const savedModel = ref<Record<string, unknown>>({});
+const formRef = ref<FormInstance>();
+
+function cloneModel(source: Record<string, unknown>) {
+  return JSON.parse(JSON.stringify(source ?? {})) as Record<string, unknown>;
+}
+
+/** 当前编辑值与上次加载/保存成功的快照是否不同（归一化后比较） */
+const dirty = computed(() => {
+  if (!loaded.value) return false;
+  return fields.value.some(
+    item =>
+      JSON.stringify(model.value[item.field.name] ?? null) !==
+      JSON.stringify(savedModel.value[item.field.name] ?? null)
+  );
+});
+
+const rules = computed<FormRules>(() => {
+  const result: FormRules = {};
+  for (const item of fields.value) {
+    if (item.field.required !== true || item.widget === 'switch') continue;
+    result[item.field.name] = [
+      {
+        required: true,
+        message: $t('page.form.required', { label: fieldLabel(item) }),
+        trigger: ['select', 'lov', 'lovMulti'].includes(item.widget) ? 'change' : 'blur'
+      }
+    ];
+  }
+  return result;
+});
 
 const wideWidgets = new Set(['textarea', 'html', 'markdown', 'json', 'code']);
 
@@ -131,6 +163,7 @@ async function load() {
       next[item.field.name] = normalizeForControl(item, getRowValue(data, item.field.name));
     }
     model.value = next;
+    savedModel.value = cloneModel(next);
     loaded.value = true;
   } catch {
     error.value = true;
@@ -140,6 +173,12 @@ async function load() {
 }
 
 async function save() {
+  if (saving.value) return;
+  try {
+    await formRef.value?.validate();
+  } catch {
+    return;
+  }
   saving.value = true;
   try {
     const payload: Record<string, unknown> = {};
@@ -150,12 +189,19 @@ async function save() {
     await cubeApi.client.put(apiPrefix.value, payload);
     // 魔方设置含站点名称/Logo 等品牌项，保存后刷新站点配置，登录页与侧栏即时生效
     if (props.controller === 'Cube') await siteStore.refresh();
+    savedModel.value = cloneModel(model.value);
     ElMessage.success($t('settingsCenter.saveSuccess'));
   } catch {
     // 请求层已提示错误
   } finally {
     saving.value = false;
   }
+}
+
+/** 恢复到上次加载/保存成功的值，不重新请求接口 */
+function restoreSaved() {
+  if (!dirty.value || saving.value) return;
+  model.value = cloneModel(savedModel.value);
 }
 
 onMounted(load);
@@ -186,7 +232,7 @@ onUnmounted(() => {
   <ElCard v-loading="loading" shadow="never" class="settings-form-card">
     <div v-if="error" class="settings-form__unavailable">{{ $t('settingsCenter.unavailable') }}</div>
     <template v-else-if="loaded">
-      <ElForm :model="model" label-width="150px" label-position="right" class="settings-form">
+      <ElForm ref="formRef" :model="model" :rules="rules" label-width="150px" label-position="right" class="settings-form">
         <ElTabs v-model="activeTab" :class="{ 'settings-form__tabs--plain': groups.length <= 1 }">
           <ElTabPane
             v-for="(group, groupIndex) in groups"
@@ -270,8 +316,13 @@ onUnmounted(() => {
       </ElForm>
 
       <div class="settings-form__footer">
-        <ElButton :disabled="saving" @click="load">{{ $t('common.reset') }}</ElButton>
-        <ElButton type="primary" :loading="saving" @click="save">{{ $t('settingsCenter.save') }}</ElButton>
+        <span class="settings-form__state" :class="{ 'is-dirty': dirty }" data-testid="settings-dirty-state">
+          {{ $t(dirty ? 'settingsCenter.unsaved' : 'settingsCenter.saved') }}
+        </span>
+        <div class="settings-form__actions">
+          <ElButton :disabled="!dirty || saving" @click="restoreSaved">{{ $t('settingsCenter.restore') }}</ElButton>
+          <ElButton type="primary" :loading="saving" @click="save">{{ $t('settingsCenter.save') }}</ElButton>
+        </div>
       </div>
     </template>
   </ElCard>
@@ -308,11 +359,27 @@ onUnmounted(() => {
 
 .settings-form__footer {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.settings-form__state {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.settings-form__state.is-dirty {
+  color: var(--el-color-warning);
+  font-weight: 600;
+}
+
+.settings-form__actions {
+  display: flex;
+  gap: 8px;
 }
 
 .settings-form__unavailable {

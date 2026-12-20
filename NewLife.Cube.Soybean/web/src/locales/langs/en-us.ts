@@ -170,6 +170,10 @@ const local: App.I18n.Schema = {
     densityHint: 'Comfortable and compact only change table row height and control spacing',
     densityComfortable: 'Comfortable',
     densityCompact: 'Compact',
+    formSurfaceTitle: 'Form Surface',
+    formSurfaceHint: 'Local preference: open add/edit forms in a right drawer or centered dialog; confirmations stay dialogs',
+    formSurfaceDrawer: 'Right drawer',
+    formSurfaceModal: 'Centered dialog',
     themeDrawerTitle: 'Theme Configuration',
     pageFunTitle: 'Page Function',
     configOperation: {
@@ -1066,6 +1070,9 @@ const local: App.I18n.Schema = {
     subtitle: 'Manage system runtime options and module configurations in one place',
     save: 'Save',
     saveSuccess: 'Settings saved',
+    saved: 'Saved',
+    unsaved: 'Unsaved changes',
+    restore: 'Restore last saved',
     unavailable: 'No permission or failed to load',
     entries: {
       Core: 'Basic Settings',

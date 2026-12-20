@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { usePageLogic } from '@newlifex/cube/pinia';
 import { cubeApi } from '@/api/cube';
 import { useAuthStore } from '@/store/modules/auth';
@@ -35,6 +35,33 @@ const page = usePageLogic(
 const visible = ref(true);
 const record = ref<Record<string, unknown> | null>(null);
 const loading = ref(false);
+const formDialog = ref<{ hasUnsavedChanges?: () => boolean } | null>(null);
+/** 已确认离开（用户确认放弃或保存成功），避免路由守卫二次提示 */
+let allowLeave = false;
+
+function hasUnsavedChanges() {
+  return props.mode !== 'view' && formDialog.value?.hasUnsavedChanges?.() === true;
+}
+
+onBeforeRouteLeave(async () => {
+  if (allowLeave || !hasUnsavedChanges()) return true;
+  try {
+    await ElMessageBox.confirm($t('page.form.unsavedConfirm'), $t('common.warning'), {
+      type: 'warning',
+      confirmButtonText: $t('common.confirm'),
+      cancelButtonText: $t('common.cancel')
+    });
+    return true;
+  } catch {
+    return false;
+  }
+});
+
+function handleBeforeUnload(event: BeforeUnloadEvent) {
+  if (allowLeave || !hasUnsavedChanges()) return;
+  event.preventDefault();
+  event.returnValue = '';
+}
 
 /**
  * 新增表单的查询参数预填（SPA-63r）：如从租户列表成员页「新增」带 `?tenantId=2` 进入，
@@ -94,13 +121,28 @@ async function handleSubmit(data: Record<string, unknown>) {
       await page.update(data);
       window.$message?.success($t('common.modifySuccess'));
     }
+    allowLeave = true;
     goBack();
   } catch (error) {
     window.$message?.error(error instanceof Error ? error.message : String(error));
   }
 }
 
-onMounted(load);
+function handleVisibleChange(value: boolean) {
+  if (value) return;
+  // 弹窗自身的未保存确认已经完成，这里直接返回列表，不重复提示
+  allowLeave = true;
+  goBack();
+}
+
+onMounted(() => {
+  load();
+  window.addEventListener('beforeunload', handleBeforeUnload);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload);
+});
 </script>
 
 <template>
@@ -111,6 +153,7 @@ onMounted(load);
     </ElCard>
 
     <EntityFormDialog
+      ref="formDialog"
       v-model="visible"
       :mode="mode"
       :fields="fields"
@@ -122,7 +165,7 @@ onMounted(load);
       :pk-field="page.pkField.value"
       :api-type="type"
       :wide="true"
-      @update:model-value="!$event && goBack()"
+      @update:model-value="handleVisibleChange"
       @submit="handleSubmit"
     />
   </div>

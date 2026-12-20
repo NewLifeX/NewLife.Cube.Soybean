@@ -170,6 +170,10 @@ const local: App.I18n.Schema = {
     densityHint: '舒适与紧凑只影响表格行高与控件间距，不改变主题和布局',
     densityComfortable: '舒适',
     densityCompact: '紧凑',
+    formSurfaceTitle: '表单打开方式',
+    formSurfaceHint: '本机偏好：新增/编辑表单从右侧抽屉或居中弹窗打开（默认居中弹窗），确认框不受影响',
+    formSurfaceDrawer: '右侧抽屉',
+    formSurfaceModal: '居中弹窗',
     themeDrawerTitle: '主题配置',
     pageFunTitle: '页面功能',
     configOperation: {
@@ -1065,6 +1069,9 @@ const local: App.I18n.Schema = {
     subtitle: '集中管理系统运行参数与各模块配置项',
     save: '保存设置',
     saveSuccess: '设置已保存',
+    saved: '已保存',
+    unsaved: '有未保存修改',
+    restore: '恢复上次保存',
     unavailable: '暂无权限或加载失败',
     entries: {
       Core: '基础设置',

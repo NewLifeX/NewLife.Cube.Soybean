@@ -44,5 +44,7 @@ declare namespace StorageType {
     cubeThemeFamily: string;
     /** Cube UI density: comfortable or compact */
     cubeDensity: string;
+    /** Preferred entity form container: drawer or modal */
+    formSurface: string;
   }
 }

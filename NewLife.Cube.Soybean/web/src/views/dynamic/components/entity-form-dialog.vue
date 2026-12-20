@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { ElDialog, ElDrawer } from 'element-plus';
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus';
 import type { FieldError, FieldMapping } from '@newlifex/cube';
 import { isBlankValue } from '@newlifex/cube';
 import { cubeApi } from '@/api/cube';
 import { useAuthStore } from '@/store/modules/auth';
 import { registerAiFillTarget } from '@/shared/ai-fill';
+import { useFormSurface } from '@/shared/form-surface';
+import { formDraftScope, readDraft, removeDraft, removeSavedDraft, writeDraft, type FormDraft } from '@/shared/form-draft';
 import { groupFieldsByCategory } from '@/shared/field-groups';
 import { getFieldValue } from '@/shared/field-lookup';
 import { buildQueryPrefill, collectFieldMapKeys } from '@/shared/form-prefill';
@@ -87,6 +90,14 @@ const route = useRoute();
 
 /** 角色表单权限列较多，弹窗加宽以便一屏展示 */
 const dialogWidth = computed(() => (/(^|\/)Role$/i.test(props.apiType) ? '980px' : '760px'));
+const { formSurface } = useFormSurface();
+/** 同一个表单主体，仅外层容器随本机偏好切换 */
+const surfaceComponent = computed(() => (formSurface.value === 'drawer' ? ElDrawer : ElDialog));
+const surfaceProps = computed(() =>
+  formSurface.value === 'drawer'
+    ? { size: `min(${dialogWidth.value}, 100vw)`, direction: 'rtl' as const }
+    : { width: dialogWidth.value, top: '6vh' }
+);
 // 控件类型由字段元数据决定（文本/数字/布尔/数组），统一用宽松类型承载
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const model = ref<Record<string, any>>({});
@@ -98,6 +109,70 @@ const initialValues = ref<Record<string, string>>({});
 const serverErrors = ref<Record<string, string>>({});
 
 const isView = computed(() => props.mode === 'view');
+
+/* ---------------- 会话草稿：提交前保存、成功按修订清理、明确取消删除 ---------------- */
+let activeDraftScope = '';
+let submittedRevision = '';
+let discardDraftOnClose = false;
+
+function currentDraftScope() {
+  const rawKey = props.mode === 'add' ? null : props.record ? getRowValue(props.record, props.pkField) : null;
+  const key = typeof rawKey === 'string' || typeof rawKey === 'number' ? rawKey : null;
+  return formDraftScope({
+    namespace: 'soybean',
+    collection: props.apiType || props.entityName || 'entity',
+    key,
+    mode: props.mode
+  });
+}
+
+/** 可写入草稿的字面量字段值（数组按元素保存，不保存密码与虚拟/只读字段） */
+function draftValues() {
+  const values: Record<string, unknown> = {};
+  for (const item of props.fields) {
+    if (item.widget === 'password' || isVirtualField(item.field) || item.widget === 'readonly') continue;
+    const value = model.value[item.field.name];
+    if (value === undefined) values[item.field.name] = null;
+    else if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+      values[item.field.name] = value;
+    } else if (Array.isArray(value) && value.every(entry => ['string', 'number', 'boolean'].includes(typeof entry))) {
+      values[item.field.name] = [...value];
+    }
+  }
+  return values;
+}
+
+function persistDraft(): FormDraft | null {
+  if (isView.value || !activeDraftScope) return null;
+  try {
+    return writeDraft(window.sessionStorage, activeDraftScope, draftValues());
+  } catch {
+    return null;
+  }
+}
+
+/** 打开表单时只恢复当前仍可编辑的字段，丢弃旧版本残留的隐藏/只读值 */
+function restoreDraft() {
+  if (!activeDraftScope) return;
+  const draft = readDraft(window.sessionStorage, activeDraftScope);
+  if (!draft) return;
+
+  const base = JSON.parse(JSON.stringify(model.value)) as Record<string, unknown>;
+  const restored: FieldMapping[] = [];
+  for (const item of props.fields) {
+    const name = item.field.name;
+    if (!(name in draft.values)) continue;
+    if (item.widget === 'password' || isVirtualField(item.field) || item.widget === 'readonly') continue;
+    model.value[name] = normalizeForControl(item, draft.values[name]);
+    restored.push(item);
+  }
+  // 条件显示字段只有在恢复后的模型下可见才保留，避免把隐藏值提交到后端
+  for (const item of restored) {
+    if (!isFieldVisible(item.field, model.value, props.preset)) {
+      model.value[item.field.name] = normalizeForControl(item, base[item.field.name]);
+    }
+  }
+}
 
 const title = computed(() => {
   const key =
@@ -622,6 +697,20 @@ function viewText(item: FieldMapping) {
   return formatCell(item.field, { [item.field.name]: value });
 }
 
+/** 查看模式的链接地址：只接受 email/phone/http(s)/站内路径，拒绝脚本协议 */
+function viewHref(item: FieldMapping) {
+  if (!['link', 'url', 'email', 'phone'].includes(item.widget)) return '';
+  const fromRecord = props.record ? getRowValue(props.record, item.field.name) : undefined;
+  const raw = fromRecord === undefined ? model.value[item.field.name] : fromRecord;
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  if (item.widget === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text) ? `mailto:${text}` : '';
+  if (item.widget === 'phone') return /^[+\d][\d\s()-]{3,}$/.test(text) ? `tel:${text.replace(/[^\d+]/g, '')}` : '';
+  if (/^(https?:\/\/|\/\/|\/)/i.test(text)) return text;
+  if (item.widget === 'link' && /^[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(text)) return `https://${text}`;
+  return '';
+}
+
 /** 图片字段的预览地址；空值或非图片地址时返回空串 */
 function imagePreviewSrc(item: FieldMapping) {
   if (item.widget !== 'image') return '';
@@ -725,6 +814,8 @@ async function handleSubmit() {
     if (index >= 0) activeTab.value = String(index);
     return;
   }
+  const draft = persistDraft();
+  submittedRevision = draft?.revision ?? '';
   emit('submit', buildPayload());
 }
 
@@ -745,6 +836,13 @@ function hasUnsavedChanges() {
 /** 关闭前确认：用户手动关闭（按钮/遮罩/ESC）时提示未保存 */
 async function requestClose(done: () => void) {
   if (!hasUnsavedChanges()) {
+    if (activeDraftScope) {
+      try {
+        removeDraft(window.sessionStorage, activeDraftScope);
+      } catch {
+        // 存储不可用不影响关闭
+      }
+    }
     done();
     return;
   }
@@ -754,6 +852,7 @@ async function requestClose(done: () => void) {
       confirmButtonText: $t('common.confirm'),
       cancelButtonText: $t('common.cancel')
     });
+    discardDraftOnClose = true;
     done();
   } catch {
     // 留在表单继续编辑
@@ -772,8 +871,25 @@ watch(
   visible => {
     unregisterAiFill?.();
     unregisterAiFill = null;
-    if (!visible) return;
+    if (!visible) {
+      if (activeDraftScope) {
+        try {
+          if (discardDraftOnClose) removeDraft(window.sessionStorage, activeDraftScope);
+          if (submittedRevision) removeSavedDraft(window.sessionStorage, activeDraftScope, submittedRevision);
+        } catch {
+          // 浏览器禁用存储时忽略清理
+        }
+      }
+      activeDraftScope = '';
+      submittedRevision = '';
+      discardDraftOnClose = false;
+      return;
+    }
+    activeDraftScope = isView.value ? '' : currentDraftScope();
+    submittedRevision = '';
+    discardDraftOnClose = false;
     buildModel();
+    if (!isView.value) restoreDraft();
     serverErrors.value = {};
     // 默认选中第一个包含可编辑字段的页签（修复新增弹窗落在只读编号页签）
     activeTab.value = String(firstEditableGroupIndex(formTabs.value));
@@ -813,18 +929,22 @@ watch(
   model,
   () => {
     if (Object.keys(serverErrors.value).length) serverErrors.value = {};
+    // 每次输入变化都写入本机会话草稿；保存失败或意外关闭后可恢复
+    if (props.modelValue && !isView.value) persistDraft();
   },
   { deep: true }
 );
+
+defineExpose({ hasUnsavedChanges });
 </script>
 
 <template>
-  <ElDialog
+  <component
+    :is="surfaceComponent"
     :model-value="modelValue"
     :title="title"
-    :width="dialogWidth"
-    :class="{ 'entity-form-dialog': wide }"
-    top="6vh"
+    v-bind="surfaceProps"
+    :class="{ 'entity-form-dialog': wide, 'entity-form-surface': true }"
     destroy-on-close
     append-to-body
     :before-close="handleBeforeClose"
@@ -853,9 +973,37 @@ watch(
                   isWide(item) || isCronField(item) || isPermissionField(item) || isRoleDepartmentField(item)
               }"
             >
+              <template v-if="isView">
+                <FileUploader
+                  v-if="item.widget === 'image' || item.widget === 'file'"
+                  v-model="model[item.field.name]"
+                  readonly
+                  :api-type="props.apiType"
+                  :record-id="roleId"
+                  :image="item.widget === 'image'"
+                  :accept="fileAccept(item)"
+                  :placeholder="item.field.description"
+                />
+                <ElLink
+                  v-else-if="viewHref(item)"
+                  :href="viewHref(item)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  type="primary"
+                >
+                  {{ viewText(item) || viewHref(item) }}
+                </ElLink>
+                <ElInput
+                  v-else
+                  :model-value="viewText(item)"
+                  :type="isWide(item) ? 'textarea' : 'text'"
+                  :rows="isWide(item) ? (item.widget === 'json' ? 8 : 3) : undefined"
+                  disabled
+                />
+              </template>
               <ElInput
-                v-if="isView || isVirtualField(item.field)"
-                :model-value="isView ? viewText(item) : readonlyText(item)"
+                v-else-if="isVirtualField(item.field)"
+                :model-value="readonlyText(item)"
                 :type="isWide(item) ? 'textarea' : 'text'"
                 :rows="isWide(item) ? (item.widget === 'json' ? 8 : 3) : undefined"
                 disabled
@@ -1048,7 +1196,7 @@ watch(
         </ElButton>
       </div>
     </template>
-  </ElDialog>
+  </component>
 </template>
 
 <style scoped>

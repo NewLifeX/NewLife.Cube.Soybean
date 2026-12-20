@@ -21,6 +21,8 @@ interface Props {
   placeholder?: string;
   /** 大小上限（MB），默认 20；0 表示不限制 */
   maxSizeMb?: number;
+  /** 只读查看：保留图片预览/文件下载，不显示上传与清除按钮 */
+  readonly?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -29,7 +31,8 @@ const props = withDefaults(defineProps<Props>(), {
   accept: '',
   image: false,
   placeholder: '',
-  maxSizeMb: 20
+  maxSizeMb: 20,
+  readonly: false
 });
 
 const emit = defineEmits<{
@@ -118,7 +121,14 @@ function clear() {
 <template>
   <div class="file-uploader">
     <template v-if="image">
-      <img v-if="previewSrc" :src="previewSrc" class="file-uploader__preview" alt="" draggable="false" />
+      <ElImage
+        v-if="previewSrc"
+        :src="previewSrc"
+        :preview-src-list="[previewSrc]"
+        :preview-teleported="true"
+        fit="cover"
+        class="file-uploader__preview"
+      />
       <div v-else class="file-uploader__preview file-uploader__preview--empty">
         <SvgIcon icon="mdi:image-outline" class="text-20px" />
       </div>
@@ -127,8 +137,8 @@ function clear() {
     <ElLink v-if="value && !image" :href="previewSrc" target="_blank" type="primary">
       {{ $t('page.form.download') }}
     </ElLink>
-    <ElButton :loading="uploading" @click="choose">{{ $t('page.form.chooseFile') }}</ElButton>
-    <ElButton v-if="value" text @click="clear">{{ $t('page.form.clear') }}</ElButton>
+    <ElButton v-if="!readonly" :loading="uploading" @click="choose">{{ $t('page.form.chooseFile') }}</ElButton>
+    <ElButton v-if="value && !readonly" text @click="clear">{{ $t('page.form.clear') }}</ElButton>
     <input ref="input" type="file" class="hidden" :accept="accept" @change="onChange" />
   </div>
 </template>

@@ -432,6 +432,10 @@ declare namespace App {
         densityHint: string;
         densityComfortable: string;
         densityCompact: string;
+        formSurfaceTitle: string;
+        formSurfaceHint: string;
+        formSurfaceDrawer: string;
+        formSurfaceModal: string;
         themeDrawerTitle: string;
         pageFunTitle: string;
         configOperation: {
@@ -1301,6 +1305,9 @@ declare namespace App {
         subtitle: string;
         save: string;
         saveSuccess: string;
+        saved: string;
+        unsaved: string;
+        restore: string;
         unavailable: string;
         entries: Record<'Core' | 'Sys' | 'Star' | 'XCode' | 'Cube' | 'SmsConfig' | 'MailConfig' | 'OAuthConfig' | 'AccessRule', string>;
       };

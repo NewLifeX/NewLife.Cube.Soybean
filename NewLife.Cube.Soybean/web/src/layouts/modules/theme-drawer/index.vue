@@ -3,6 +3,7 @@ import { useAppStore } from '@/store/modules/app';
 import { $t } from '@/locales';
 import DarkMode from './modules/dark-mode.vue';
 import SkinDensity from './modules/skin-density.vue';
+import FormSurfacePreference from './modules/form-surface.vue';
 import ThemeFamily from './modules/theme-family.vue';
 import LayoutMode from './modules/layout-mode.vue';
 import ThemeColor from './modules/theme-color.vue';
@@ -18,6 +19,7 @@ const appStore = useAppStore();
   <ElDrawer v-model="appStore.themeDrawerVisible" :title="$t('theme.themeDrawerTitle')" :size="360">
     <ThemeFamily />
     <SkinDensity />
+    <FormSurfacePreference />
     <DarkMode />
     <LayoutMode />
     <ThemeColor />
