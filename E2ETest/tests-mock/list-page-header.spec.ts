@@ -293,6 +293,10 @@ async function watchContext(context: BrowserContext) {
     if (key === 'get /cube/getaiconfig') return fulfillJson(route, { code: 0, data: { AISwitch: false } });
     if (key === 'get /notify/count') return fulfillJson(route, { code: 0, data: { count: 0 } });
     if (key === 'get /notify/recent') return fulfillJson(route, { code: 0, data: [] });
+    // 铃铛挂载即启动实时流；空票据让重连退避后降级，不产出未知请求
+    if (key === 'post /notify/streamticket') return fulfillJson(route, { code: 0, data: { ticket: '' } });
+    // 列表挂载会探测 /charts；无图表数据时返回空数组，入口不渲染
+    if (/^get \/api\/admin\/[a-z]+\/charts$/.test(key)) return fulfillJson(route, { code: 0, data: [] });
 
     const entity = /^get \/api\/admin\/([a-z]+)(\/meta|\/1)?$/.exec(key);
     const entityName = entity?.[1] ?? '';
