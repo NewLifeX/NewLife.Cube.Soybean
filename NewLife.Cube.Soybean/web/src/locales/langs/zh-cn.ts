@@ -156,6 +156,20 @@ const local: App.I18n.Schema = {
       text: '水印文本',
       enableUserName: '启用用户名水印'
     },
+    familyTitle: '主题气质',
+    familyHint: '固定操作位置，只切换配色与表面；与明暗、密度互相独立',
+    family: {
+      qinglan: '清岚',
+      qingchuan: '晴川',
+      songmo: '松墨',
+      mushan: '暮山',
+      xuansu: '玄素',
+      chapo: '茶珀'
+    },
+    densityTitle: '界面密度',
+    densityHint: '舒适与紧凑只影响表格行高与控件间距，不改变主题和布局',
+    densityComfortable: '舒适',
+    densityCompact: '紧凑',
     themeDrawerTitle: '主题配置',
     pageFunTitle: '页面功能',
     configOperation: {

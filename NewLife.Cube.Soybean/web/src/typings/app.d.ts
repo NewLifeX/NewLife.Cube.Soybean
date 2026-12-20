@@ -418,6 +418,20 @@ declare namespace App {
           text: string;
           enableUserName: string;
         };
+        familyTitle: string;
+        familyHint: string;
+        family: {
+          qinglan: string;
+          qingchuan: string;
+          songmo: string;
+          mushan: string;
+          xuansu: string;
+          chapo: string;
+        };
+        densityTitle: string;
+        densityHint: string;
+        densityComfortable: string;
+        densityCompact: string;
         themeDrawerTitle: string;
         pageFunTitle: string;
         configOperation: {

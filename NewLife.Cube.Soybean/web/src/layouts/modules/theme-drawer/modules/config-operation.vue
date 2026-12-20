@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import Clipboard from 'clipboard';
 import { useThemeStore } from '@/store/modules/theme';
+import { setSkinDensity } from '@/shared/skin-density';
 import { $t } from '@/locales';
 
 defineOptions({ name: 'ConfigOperation' });
@@ -30,6 +31,7 @@ function getClipboardText() {
 
 function handleReset() {
   themeStore.resetStore();
+  setSkinDensity('comfortable');
 
   setTimeout(() => {
     window.$message?.success($t('theme.configOperation.resetSuccessMsg'));

@@ -40,5 +40,9 @@ declare namespace StorageType {
 
     /** The last login user id */
     lastLoginUserId: string;
+    /** Curated Cube theme family, or "custom" after manually changing colors */
+    cubeThemeFamily: string;
+    /** Cube UI density: comfortable or compact */
+    cubeDensity: string;
   }
 }

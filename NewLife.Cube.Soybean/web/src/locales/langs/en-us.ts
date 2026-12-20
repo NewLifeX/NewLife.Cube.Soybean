@@ -156,6 +156,20 @@ const local: App.I18n.Schema = {
       text: 'Watermark Text',
       enableUserName: 'Enable User Name Watermark'
     },
+    familyTitle: 'Theme Family',
+    familyHint: 'Fixed layout, colors and surfaces only — independent from light/dark and density',
+    family: {
+      qinglan: 'Qinglan',
+      qingchuan: 'Qingchuan',
+      songmo: 'Songmo',
+      mushan: 'Mushan',
+      xuansu: 'Xuansu',
+      chapo: 'Chapo'
+    },
+    densityTitle: 'Interface Density',
+    densityHint: 'Comfortable and compact only change table row height and control spacing',
+    densityComfortable: 'Comfortable',
+    densityCompact: 'Compact',
     themeDrawerTitle: 'Theme Configuration',
     pageFunTitle: 'Page Function',
     configOperation: {
