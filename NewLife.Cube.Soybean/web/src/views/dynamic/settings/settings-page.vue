@@ -50,6 +50,8 @@ function entryTitle(controller: string) {
       return $t('settingsCenter.entries.XCode');
     case 'Cube':
       return $t('settingsCenter.entries.Cube');
+    case 'Soybean':
+      return $t('settingsCenter.entries.Soybean');
     case 'SmsConfig':
       return $t('settingsCenter.entries.SmsConfig');
     case 'MailConfig':

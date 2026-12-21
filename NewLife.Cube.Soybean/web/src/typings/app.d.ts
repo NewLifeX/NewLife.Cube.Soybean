@@ -1311,7 +1311,7 @@ declare namespace App {
         unsaved: string;
         restore: string;
         unavailable: string;
-        entries: Record<'Core' | 'Sys' | 'Star' | 'XCode' | 'Cube' | 'SmsConfig' | 'MailConfig' | 'OAuthConfig' | 'AccessRule', string>;
+        entries: Record<'Core' | 'Sys' | 'Star' | 'XCode' | 'Cube' | 'Soybean' | 'SmsConfig' | 'MailConfig' | 'OAuthConfig' | 'AccessRule', string>;
       };
       dbAdmin: {
         title: string;

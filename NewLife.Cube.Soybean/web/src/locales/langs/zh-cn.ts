@@ -1079,6 +1079,7 @@ const local: App.I18n.Schema = {
       Star: '星尘设置',
       XCode: '数据中间件',
       Cube: '设置中心',
+      Soybean: 'Soybean 皮肤设置',
       SmsConfig: '短信配置',
       MailConfig: '邮件配置',
       OAuthConfig: 'OAuth 配置',

@@ -1080,6 +1080,7 @@ const local: App.I18n.Schema = {
       Star: 'Stardust Settings',
       XCode: 'Data Middleware',
       Cube: 'Settings Center',
+      Soybean: 'Soybean skin settings',
       SmsConfig: 'SMS Config',
       MailConfig: 'Mail Config',
       OAuthConfig: 'OAuth Config',

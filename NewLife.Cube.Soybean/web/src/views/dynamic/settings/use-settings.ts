@@ -18,7 +18,7 @@ export interface SettingsEntry {
 
 /**
  * 设置中心条目。顺序与魔方 MVC/官方 Vue 设置页导航一致：
- * 五个单对象配置页在前，四个列表型配置实体在后。
+ * 六个单对象配置页在前，四个列表型配置实体在后。
  */
 export const settingsEntries: SettingsEntry[] = [
   { controller: 'Core', path: '/Admin/Core', kind: 'form' },
@@ -26,6 +26,7 @@ export const settingsEntries: SettingsEntry[] = [
   { controller: 'Star', path: '/Admin/Star', kind: 'form' },
   { controller: 'XCode', path: '/Admin/XCode', kind: 'form' },
   { controller: 'Cube', path: '/Admin/Cube', kind: 'form' },
+  { controller: 'Soybean', path: '/Admin/Soybean', kind: 'form' },
   { controller: 'SmsConfig', path: '/Admin/SmsConfig', kind: 'list' },
   { controller: 'MailConfig', path: '/Admin/MailConfig', kind: 'list' },
   { controller: 'OAuthConfig', path: '/Admin/OAuthConfig', kind: 'list' },

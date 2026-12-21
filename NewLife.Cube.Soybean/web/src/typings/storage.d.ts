@@ -22,6 +22,8 @@ declare namespace StorageType {
     themeColor: string;
     /** The dark mode */
     darkMode: boolean;
+    /** 用户主动选择过明暗主题：Y 已选择；N 仅保存过其它外观设置；旧版无此键 */
+    cubeThemeChosen: CommonType.YesOrNo;
     /** The theme settings */
     themeSettings: App.Theme.ThemeSetting;
     /**

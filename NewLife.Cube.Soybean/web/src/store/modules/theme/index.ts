@@ -3,6 +3,7 @@ import type { Ref } from 'vue';
 import { usePreferredColorScheme } from '@vueuse/core';
 import { defineStore } from 'pinia';
 import { getPaletteColorByNumber } from '@sa/color';
+import { getRequestSilently } from '@/api/cube';
 import { localStg } from '@/utils/storage';
 import { themeSettings } from '@/theme/settings';
 import {
@@ -14,6 +15,11 @@ import {
   type CubeThemeSelection
 } from '@/theme/families';
 import { SetupStoreId } from '@/enum';
+import {
+  applySkinDefaultTheme,
+  hasSavedThemePreference,
+  SKIN_SETTING_PATH
+} from '@/shared/skin-setting';
 import {
   addThemeVarsToGlobal,
   createThemeToken,
@@ -35,6 +41,16 @@ function toCssRgb(value: string): string {
   return `rgb(${value.trim().split(/\s+/).join(', ')})`;
 }
 
+/** 是否已有用户主动保存的明暗主题偏好：显式标记优先，旧版仅有主题设置缓存时视为已保存 */
+function hasThemeModePreference(): boolean {
+  return hasSavedThemePreference(localStg.get('cubeThemeChosen'), localStg.get('themeSettings'));
+}
+
+/** 写入用户主动选择标记（沿用原有持久化策略，仅生产模式写入本地缓存） */
+function markThemeChosen() {
+  if (import.meta.env.MODE === 'prod') localStg.set('cubeThemeChosen', 'Y');
+}
+
 /** Theme store */
 export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
   const scope = effectScope();
@@ -43,15 +59,27 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
   /** Theme settings */
   const settings: Ref<App.Theme.ThemeSetting> = ref(initThemeSettings());
 
+  // 旧版没有主题选择标记：已缓存 themeSettings 的老用户视为已有偏好，避免升级后被站点默认值覆盖
+  if (!localStg.get('cubeThemeChosen') && hasThemeModePreference()) localStg.set('cubeThemeChosen', 'Y');
+
+  /** 站点默认明暗主题（仅本次会话内存覆盖，不写入本地偏好） */
+  const skinDefaultTheme = ref<UnionKey.ThemeScheme | null>(null);
+
+  /** 当前生效的主题模式：站点默认值优先于本地设置，但不改动 settings 缓存 */
+  const themeScheme = computed<UnionKey.ThemeScheme>({
+    get: () => skinDefaultTheme.value ?? settings.value.themeScheme,
+    set: value => setThemeScheme(value)
+  });
+
   /** 当前主题气质（内置六套或自定义颜色） */
   const themeFamily = ref<CubeThemeSelection>(readThemeFamily());
 
   /** Dark mode */
   const darkMode = computed(() => {
-    if (settings.value.themeScheme === 'auto') {
+    if (themeScheme.value === 'auto') {
       return osTheme.value === 'dark';
     }
-    return settings.value.themeScheme === 'dark';
+    return themeScheme.value === 'dark';
   });
 
   /** grayscale mode */
@@ -121,6 +149,8 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
 
   /** Reset store */
   function resetStore() {
+    skinDefaultTheme.value = null;
+    markThemeChosen();
     settings.value = themeSettings;
     themeFamily.value = DEFAULT_CUBE_THEME_FAMILY;
     localStg.set(CUBE_THEME_FAMILY_KEY, DEFAULT_CUBE_THEME_FAMILY);
@@ -131,10 +161,15 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
   /**
    * Set theme scheme
    *
-   * @param themeScheme
+   * @param mode Theme scheme
    */
-  function setThemeScheme(themeScheme: UnionKey.ThemeScheme) {
-    settings.value.themeScheme = themeScheme;
+  function setThemeScheme(mode: UnionKey.ThemeScheme) {
+    const hadSkinDefault = skinDefaultTheme.value != null;
+    skinDefaultTheme.value = null;
+    markThemeChosen();
+    settings.value.themeScheme = mode;
+    // 站点默认覆盖期间基础值可能没有变化，用户显式选择后仍需补写一次缓存
+    if (hadSkinDefault) cacheThemeSettings();
   }
 
   /**
@@ -159,7 +194,7 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
   function toggleThemeScheme() {
     const themeSchemes: UnionKey.ThemeScheme[] = ['light', 'dark', 'auto'];
 
-    const index = themeSchemes.findIndex(item => item === settings.value.themeScheme);
+    const index = themeSchemes.findIndex(item => item === themeScheme.value);
 
     const nextIndex = index === themeSchemes.length - 1 ? 0 : index + 1;
 
@@ -242,12 +277,37 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
     settings.value.layout.reverseHorizontalMix = reverse;
   }
 
+  /** 应用站点默认主题（仅内存覆盖，不写入本地偏好） */
+  function applySkinSettingTheme(mode: UnionKey.ThemeScheme) {
+    skinDefaultTheme.value = mode;
+  }
+
+  let skinSettingRequest: Promise<void> | null = null;
+
+  /** 读取 Soybean 皮肤专属设置：仅在用户没有主题偏好时应用站点默认主题，失败静默回退 */
+  function fetchSkinSetting(): Promise<void> {
+    if (skinSettingRequest) return skinSettingRequest;
+    const task = applySkinDefaultTheme(
+      () => getRequestSilently(SKIN_SETTING_PATH),
+      hasThemeModePreference,
+      applySkinSettingTheme
+    )
+      .then(() => undefined)
+      .finally(() => {
+        if (skinSettingRequest === task) skinSettingRequest = null;
+      });
+    skinSettingRequest = task;
+    return task;
+  }
+
   /** Cache theme settings */
   function cacheThemeSettings() {
     const isProd = import.meta.env.MODE === 'prod';
 
     if (!isProd) return;
 
+    // 尚未主动选择主题时保存其它外观设置：标记为 N，避免下次把内置主题误当用户偏好
+    if (!localStg.get('cubeThemeChosen')) localStg.set('cubeThemeChosen', 'N');
     localStg.set('themeSettings', settings.value);
   }
 
@@ -265,7 +325,8 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
       darkMode,
       val => {
         toggleCssDarkMode(val);
-        localStg.set('darkMode', val);
+        // 站点默认主题只是临时覆盖，不写入本地偏好
+        if (!skinDefaultTheme.value) localStg.set('darkMode', val);
       },
       { immediate: true }
     );
@@ -305,6 +366,7 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
 
   return {
     ...toRefs(settings.value),
+    themeScheme,
     darkMode,
     themeColors,
     themeFamily,
@@ -315,6 +377,7 @@ export const useThemeStore = defineStore(SetupStoreId.Theme, () => {
     resetStore,
     setThemeScheme,
     toggleThemeScheme,
+    fetchSkinSetting,
     updateThemeColors,
     setThemeFamily,
     setThemeLayout,
