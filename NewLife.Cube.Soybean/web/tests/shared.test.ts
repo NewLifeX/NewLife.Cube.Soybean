@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { DataField } from '@newlifex/cube';
 import { groupFieldsByCategory } from '../src/shared/field-groups';
 import { serializePermissionString, setMenuPermission, toggleMenuPermissionFlag } from '../src/shared/role-permission';
-import { buildFieldTogglePayload, isEnableField, isSwitchableBooleanField, joinBatchKeys } from '../src/views/dynamic/shared';
+import { buildFieldTogglePayload, getCellLink, isEnableField, isSwitchableBooleanField, joinBatchKeys } from '../src/views/dynamic/shared';
 import { formatJsonText } from '../src/views/dynamic/shared';
 
 test('formatJsonText: 格式化、压缩非法原样', () => {
@@ -63,4 +63,13 @@ test('isSwitchableBooleanField: 只读/无权限/非布尔/虚拟列不给开关
 test('joinBatchKeys: 全部选中主键逗号拼接', () => {
   assert.equal(joinBatchKeys([1, 2, '3']), '1,2,3');
   assert.equal(joinBatchKeys(['12']), '12');
+});
+
+test('getCellLink: 占位字段为空时不生成星尘坏链接', () => {
+  const trace = { name: 'TraceId', url: 'http://trace/{TraceId}', text: '追踪' } as DataField;
+  assert.equal(getCellLink(trace, { traceId: '' }), '');
+  assert.equal(getCellLink(trace, {}), '');
+  assert.equal(getCellLink(trace, { TraceId: 'abc' }), 'http://trace/abc');
+  // 没有行占位符的静态链接不受空行值影响
+  assert.equal(getCellLink({ name: 'Members', url: '/Admin/TenantUser/Manage?tenantId=1' } as DataField, {}), '/Admin/TenantUser/Manage?tenantId=1');
 });

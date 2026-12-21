@@ -79,8 +79,16 @@ export function formatCell(field: DataField, row: Record<string, unknown>) {
 
 /** 链接列地址（支持 {Id} 等占位符），无 url 时返回空串 */
 export function getCellLink(field: DataField, row: Record<string, unknown>) {
-  if (!field.url) return '';
+  if (!field.url || !linkTemplateHasValue(field.url, row)) return '';
   return resolveUrl(field.url, row);
+}
+
+/** 链接 URL 模板中的 {字段} 是否都有行值；没有占位符视为有效（空 TraceId 不生成星尘坏链接） */
+export function linkTemplateHasValue(template: string, row: Record<string, unknown>): boolean {
+  return Array.from(template.matchAll(/\{(\w+)\}/g), (match) => match[1]).every((key) => {
+    const value = getFieldValue(row, key);
+    return value !== undefined && value !== null && value !== '';
+  });
 }
 
 /** 图片地址：仅当值像图片地址（URL / 站点绝对路径 / data:image / 图片扩展名）时返回，否则返回空串 */
