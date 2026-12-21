@@ -8,10 +8,10 @@ import type { PagePreset } from '@newlifex/cube';
 import { installPagePresets } from './renderers';
 
 const SKIN_PRESETS: Record<string, PagePreset> = {
-  // 审计日志：首屏按时间→级别→动作→用户→IP→内容排列，其余列保持元数据顺序
+  // 审计日志：与后端 LogController 的字段顺序保持一致（类别→操作→成功→详细内容→追踪→用户名→IP→物理地址→时间）
   '/Admin/Log': {
     list: {
-      order: ['Id', 'Time', 'Level', 'Action', 'UserName', 'IP', 'Message']
+      order: ['Category', 'Action', 'Success', 'Remark', 'TraceId', 'UserName', 'CreateIP', 'CreateAddress', 'CreateTime']
     }
   },
   // 用户表单：两列分组，分类即页签（与设计稿一致）

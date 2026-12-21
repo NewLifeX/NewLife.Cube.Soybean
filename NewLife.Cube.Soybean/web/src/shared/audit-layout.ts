@@ -48,7 +48,7 @@ const AUDIT_FALLBACK_RANGE: Record<'conclusion' | 'detail', ColumnWidthRange> = 
   // 结论列只需容纳「成功 / 失败」标签，短而醒目
   conclusion: { minWidth: 90, maxWidth: 120 },
   // 详细信息是本页重心：短消息不铺满，长消息到上限后省略并可悬浮看全文
-  detail: { minWidth: 320, maxWidth: 640 }
+  detail: { minWidth: 320, maxWidth: 1200 }
 };
 
 /**

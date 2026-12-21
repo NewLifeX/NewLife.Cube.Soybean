@@ -414,7 +414,7 @@ test('SPA-66r 识别审计日志页面与列用途', () => {
 });
 
 test('SPA-66r 审计页结论/详情列在未声明时补兜底宽度', () => {
-  assert.deepEqual(resolvePurposeColumnRange({ name: 'Remark' }, true), { minWidth: 320, maxWidth: 640 });
+  assert.deepEqual(resolvePurposeColumnRange({ name: 'Remark' }, true), { minWidth: 320, maxWidth: 1200 });
   assert.deepEqual(resolvePurposeColumnRange({ name: 'Success' }, true), { minWidth: 90, maxWidth: 120 });
   // 非审计页不补宽度
   assert.equal(resolvePurposeColumnRange({ name: 'Remark' }, false), undefined);

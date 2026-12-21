@@ -21,7 +21,7 @@ import {
 } from '@/shared/column-prefs';
 import { cellClassList, normalizeColor, resolveCellColor, resolveRowStyle } from '@/shared/cell-style';
 import { estimateColumnWidth, rangeColumnClasses, resolveDeclaredColumnWidth } from '@/shared/column-width';
-import { auditColumnClasses, isAuditLogPage, resolvePurposeColumnRange } from '@/shared/audit-layout';
+import { auditColumnClasses, auditColumnRole, isAuditLogPage, resolvePurposeColumnRange } from '@/shared/audit-layout';
 import { hasChartData } from '@/shared/chart-map';
 import { getCellRenderer, getToolbarRenderer } from '@/shared/renderers';
 import { buildRolePermissionSavePayload } from '@/shared/role-permission';
@@ -1595,6 +1595,26 @@ onMounted(reload);
                 {{ customCellText(field, row) }}
               </span>
             </template>
+            <span
+              v-else-if="
+                auditPage &&
+                isBooleanField(field) &&
+                auditColumnRole(field.field.name) === 'conclusion'
+              "
+              class="entity-list__outcome-badge"
+              :class="
+                isChecked(field, row)
+                  ? 'entity-list__outcome-badge--success'
+                  : 'entity-list__outcome-badge--fail'
+              "
+            >
+              <span aria-hidden="true">{{ isChecked(field, row) ? '✓' : '✕' }}</span>
+              <span>{{
+                isChecked(field, row)
+                  ? $t('page.list.importSuccessRows')
+                  : $t('page.list.importFailedRows')
+              }}</span>
+            </span>
             <ElSwitch
               v-else-if="isBooleanField(field)"
               :model-value="isChecked(field, row)"
@@ -1762,18 +1782,37 @@ onMounted(reload);
   white-space: nowrap;
 }
 
-/* 审计日志（SPA-66r）：结论列加粗，配合后端 GetClass 的 success/danger 单元格底色 */
-.entity-list__table--audit :deep(td.entity-list__col-conclusion .cell) {
+/* 审计日志（SPA-66r）：结论列改为带状态符号的柔和胶囊 */
+.entity-list__outcome-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 11px 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+.entity-list__outcome-badge--success {
+  color: #047857;
+  border-color: #a7f3d0;
+  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+}
+.entity-list__outcome-badge--fail {
+  color: #b91c1c;
+  border-color: #fecaca;
+  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
 }
 
-/* 审计日志的详细信息列：多行展示前两行，超出省略，悬浮查看全文 */
+/* 审计日志的详细信息列：按列宽单行显示，空间不足才省略，悬浮看全文 */
 .entity-list__table--audit :deep(td.entity-list__col-detail .cell) {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  white-space: normal;
-  word-break: break-word;
+  white-space: nowrap;
+  word-break: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 页面撑满内容区：搜索区、表头固定顶部，分页固定底部，数据行区域内部滚动 */
