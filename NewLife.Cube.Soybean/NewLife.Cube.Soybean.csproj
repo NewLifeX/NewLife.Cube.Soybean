@@ -77,7 +77,7 @@
     <ProjectReference Include="$(NewLifeSourceRoot)\NewLife.Cube\NewLife.Cube\NewLife.Cube.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(UseLocalNewLifeSource)' != 'true'">
-    <PackageReference Include="NewLife.Cube" Version="6.17.2026.1222-beta0607" />
+    <PackageReference Include="NewLife.Cube" Version="6.17.2026.1223-beta0142" />
     <!-- 显式提升传递依赖到最新测试版，避免 Cube 包声明的旧版本被 NuGet 选中 -->
     <PackageReference Include="NewLife.AI" Version="1.8.2026.1221-beta1707" />
     <PackageReference Include="NewLife.Remoting" Version="4.1.2026.1219-beta0234" />
